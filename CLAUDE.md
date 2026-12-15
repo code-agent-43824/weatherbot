@@ -174,9 +174,9 @@ Deliberate, with reasons; not to be reopened on an agent's initiative (§8).
 
 ## Departures from AGENTS.md
 
-- **Project-specific material lives in this file, not below the Appendix in `AGENTS.md`.**
-  Reason: `install.sh` overwrites `AGENTS.md` wholesale on every rules update, so anything
-  appended there would be lost. `AGENTS.md` is kept byte-identical to the canonical copy.
+None. `AGENTS.md` is the canonical copy from `code-agent-43824/coding-rules`, installed and
+updated only by that repository's `install.sh`, which overwrites it wholesale; never edit it
+here or replace it with a pointer — the `@AGENTS.md` import above would then load no rules.
 
 ## Version discipline
 
