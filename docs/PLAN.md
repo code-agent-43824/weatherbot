@@ -25,4 +25,4 @@ OpenClaw. Живая проверка владельца не объявляет
 
 - [x] Вернуть в `AGENTS.md` канонический свод вместо заглушки со ссылкой на другой хост.
 - [x] Убрать из «Departures» в `CLAUDE.md` пункт, который свод теперь требует сам.
-- [~] «Version discipline» в `CLAUDE.md`: ссылаться на поле `version` в `package.json`, а не повторять число.
+- [x] «Version discipline» в `CLAUDE.md`: ссылаться на поле `version` в `package.json`, а не повторять число.

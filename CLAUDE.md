@@ -180,7 +180,7 @@ here or replace it with a pointer — the `@AGENTS.md` import above would then l
 
 ## Version discipline
 
-The version lives in `package.json` (`0.1.0`). A second version number is embedded in the
+The version lives in the `version` field of `package.json`. A second version number is embedded in the
 default `USER_AGENT` string — in `src/config.js` and again in `.env.example` — and it is sent to
 Nominatim and MET Norway, both of which require a descriptive User-Agent. Bumping the package
 version means deciding whether those two strings move with it.
