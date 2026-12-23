@@ -15,6 +15,7 @@ npm start                      # run the bot (BOT_TOKEN is required, the process
 npm run check                  # node --check every src/*.js + run the whole test suite
 node --test test/non-overlapping-runner.test.js   # run one test file
 node --test --test-name-pattern 'unlocks after'   # run one test by name
+node scripts/usage-report.mjs <store dir>   # anonymous usage summary, read-only (README.md)
 ```
 
 `npm run check` is the full gate: there is no linter, no formatter and no build step, and there
@@ -117,6 +118,14 @@ one in `src/aggregate.js`:
 
 Provider evaluation notes — free-plan limits, what was rejected and why — live in
 `docs/weather-providers.md`; the credential setup steps live in `docs/credentials.md`.
+
+### Reading usage data
+
+`scripts/usage-report.mjs` stays a single file with no imports from `src/`: it is copied to
+the server and run apart from the installed version. The price is a few constants repeated
+from `src/`; `test/usage-report.test.js` fails when they drift. A `forecastLogs` entry
+proves that a forecast was built, not that it was delivered: it is pushed before the send,
+and a failing send adds another entry on every scheduler tick.
 
 ## Project conventions
 

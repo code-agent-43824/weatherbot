@@ -66,6 +66,20 @@ sent instead.
 See [docs/credentials.md](docs/credentials.md) for the credential checklist and
 [docs/weather-providers.md](docs/weather-providers.md) for provider notes.
 
+## Usage report
+
+`scripts/usage-report.mjs` prints an anonymous Russian summary of how people used the
+bot: funnel, scenarios, forecasts, retention. It only reads the store and its
+`predeploy-*` snapshots and prints no Telegram IDs, addresses, cities or messages. It has
+no imports from `src/`, so it runs on the server without a deploy. `SERVER` is the SSH
+alias of the Oracle host:
+
+```bash
+scp scripts/usage-report.mjs "$SERVER:usage-report.mjs"
+ssh "$SERVER" 'sudo -n "$(command -v node)" "$HOME/usage-report.mjs" /var/lib/weatherbot'
+ssh "$SERVER" 'rm "$HOME/usage-report.mjs"'
+```
+
 ## Deploy
 
 The service is deployed on the Oracle server from the `main` branch. Runtime
