@@ -72,11 +72,11 @@ See [docs/credentials.md](docs/credentials.md) for the credential checklist and
 bot: funnel, scenarios, forecasts, retention. It only reads the store and its
 `predeploy-*` snapshots and prints no Telegram IDs, addresses, cities or messages. It has
 no imports from `src/`, so it runs on the server without a deploy. `SERVER` is the SSH
-alias of the Oracle host:
+alias of the Oracle host. The heap limit keeps the report from crowding the running bot:
 
 ```bash
 scp scripts/usage-report.mjs "$SERVER:usage-report.mjs"
-ssh "$SERVER" 'sudo -n "$(command -v node)" "$HOME/usage-report.mjs" /var/lib/weatherbot'
+ssh "$SERVER" 'sudo -n "$(command -v node)" --max-old-space-size=128 "$HOME/usage-report.mjs" /var/lib/weatherbot'
 ssh "$SERVER" 'rm "$HOME/usage-report.mjs"'
 ```
 
