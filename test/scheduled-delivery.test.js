@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { fork } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -33,7 +33,8 @@ async function runScheduler(t, sendStatus) {
     },
     forecastLogs: [],
     addressLogs: [],
-  }));
+  }), { mode: 0o644 });
+  await writeFile(`${dataFile}.tmp`, 'остаток аварийной записи', { mode: 0o644 });
   const preload = join(directory, 'mock.mjs');
   await writeFile(preload, `
     const realInterval = globalThis.setInterval;
@@ -80,7 +81,8 @@ async function runScheduler(t, sendStatus) {
   });
   assert.equal(code, 0, stderr);
   const store = JSON.parse(await readFile(dataFile, 'utf8'));
-  return { attempts, store, scenario: store.users[1].scenarios[0] };
+  const mode = (await stat(dataFile)).mode & 0o777;
+  return { attempts, store, mode, scenario: store.users[1].scenarios[0] };
 }
 
 test('a chat that refuses messages is tried once a day and stays active', { timeout: 20_000 }, async (t) => {
@@ -107,4 +109,10 @@ test('a delivered forecast is sent once and logged once', { timeout: 20_000 }, a
   assert.match(scenario.lastSentDate, /^\d{4}-\d{2}-\d{2}$/);
   assert.equal(store.forecastLogs.length, 1);
   assert.match(store.forecastLogs[0].message, /Итог:/);
+});
+
+test('the store becomes readable by its owner only', { timeout: 20_000 }, async (t) => {
+  const { mode } = await runScheduler(t, 200);
+
+  assert.equal(mode, 0o600);
 });

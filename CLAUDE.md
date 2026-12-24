@@ -66,6 +66,8 @@ scenarios carry `home`/`office` points; `planned` ones carry `base`/`destination
   single `.tmp` file plus `rename`. Both halves are load-bearing: the snapshot keeps a store
   mutated mid-write out of the file, and the one shared `.tmp` path is only safe because the
   chain guarantees one write at a time. Parallelise those writes and they clobber each other.
+  The rename replaces the file, so permissions come from the `.tmp`: a `chmod` on the store
+  itself does not survive the next save.
 - `migrateUserState(user)` (`src/user-state.js`) is the only schema-migration point. It runs on load, inside
   `userState()`, and at the top of each scheduler pass. Older single-scenario users are folded
   into `scenarios[]` there, so a new field gets its default in that function rather than being

@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { createTaskTracker } from './task-tracker.js';
 import { createNonOverlappingRunner } from './non-overlapping-runner.js';
@@ -55,7 +55,10 @@ function saveStore() {
     .catch(() => {})
     .then(async () => {
       await mkdir(dirname(dataFile), { recursive: true });
-      await writeFile(tmpFile, data);
+      // В файле адреса пользователей, поэтому он только для владельца. mode действует лишь
+      // при создании, так что .tmp, оставшийся после аварии, сначала удаляем.
+      await rm(tmpFile, { force: true });
+      await writeFile(tmpFile, data, { mode: 0o600 });
       await rename(tmpFile, dataFile);
     });
   return saveChain;
