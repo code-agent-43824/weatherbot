@@ -81,7 +81,7 @@ midpoint, destination) → `collectWeather` queries every configured provider fo
 fatal → `aggregateWindows` slices morning/day/evening hour windows → `aggregateSourceSummaries`
 collapses per-source summaries, drops outliers by a median risk score and derives the
 rain-consensus fields (`rainySourceCount`, `rainMajority`, `severeVotes`, `conflict`) →
-`templateForecast` renders the Russian message → `polishForecastWithLlm` optionally rewords it →
+`templateForecast` renders the Russian message → `polishForecastWithLlm` may restyle its heading →
 `buildForecastDetails` (`src/forecast-details.js`) appends the per-source block **after** that
 polish → `deliverForecast` sends the text and only then appends it, with the whole `windows`
 object, to `store.forecastLogs`.
@@ -139,8 +139,7 @@ entry proves a forecast was built, not delivered; the report collapses such seri
 ## Project conventions
 
 - **UI strings are Russian** (§10): every user-facing message, keyboard label and command
-  description. Code, comments and the documents under `docs/` that describe providers and
-  credentials are currently English.
+  description. Code comments are mostly Russian too; match the file you are in.
 - ES modules, 2-space indent, single quotes, semicolons, trailing commas in multi-line literals,
   `async`/`await` over `.then` chains, early returns over nesting, small pure helpers for
   formatting and aggregation.
@@ -152,7 +151,8 @@ entry proves a forecast was built, not delivered; the report collapses such seri
   `node:test` file under `test/` — `src/non-overlapping-runner.js` is the pattern to follow.
   A module must stay importable without side effects, or it takes the test runner down with it.
 - Every environment variable the process reads is listed in `.env.example`; runtime values live
-  in the systemd environment file on the server.
+  in the systemd environment file on the server. `test/docs.test.js` checks that list, the
+  variables named in the documents, and relative links.
 
 ## Settled decisions
 
@@ -206,32 +206,35 @@ version means deciding whether those two strings move with it.
 ## Deployment
 
 **Deployment needs manual work on the server, so only Watson deploys** (§6). Every other agent
-stays out of production unless the owner explicitly delegates deployment. On 2026-10-31
-Кирилл explicitly asked OpenClaw to fix, commit and deploy this repair stage.
+stays out of production unless the owner explicitly delegates a deployment; such a permission
+covers that one deployment only.
 
-On the current OpenClaw host the configured SSH alias is `oracle-admin` (not the historical
-`oracle-server` below); use the configured identity, never guess credentials. Before switching,
-run the full check in the staged release, preserve the old tree and JSON, and arrange rollback.
-The 2026-10-31 repair uses a dedicated `weatherbot.service.d/20-graceful-stop.conf` with
-`[Service]` / `TimeoutStopSec=180`; preserve unrelated overrides.
+Use the SSH identity and alias already configured on the deploying host, never guess
+credentials. The service has a drop-in, `weatherbot.service.d/20-graceful-stop.conf`, that sets
+`TimeoutStopSec=180`; preserve it and any other override.
+
+`npm run check` needs about 140 MiB. Where the deploying host cannot afford that, a full check
+of the same commit elsewhere replaces the local run; the run in the staged release on the
+server is never skipped.
 
 A push to `main` is therefore not a release: the trunk running ahead of the server is the normal
 state, and nothing reaches users until someone deploys by hand. The service runs on the Oracle
 server from `main` (`README.md`), with runtime secrets in the systemd environment file.
 
 Deploy from a clean local `main` that has already fetched `origin`. The release is staged and
-tested before the service is stopped; the previous code tree and a mode-preserving data snapshot
+tested before the service is stopped; the previous code tree and an owner-only data snapshot
 remain on the server for rollback. Nothing reads or copies the systemd environment file.
 
 ```bash
+deploy_host=oracle-admin   # the SSH alias configured on this host
 deploy_commit=$(git rev-parse --short=7 HEAD)
 deploy_stamp=$(date -u +%Y%m%dT%H%M%SZ)
 npm run check
 git archive --format=tar.gz -o "/tmp/weatherbot-${deploy_commit}.tar.gz" HEAD
 scp "/tmp/weatherbot-${deploy_commit}.tar.gz" \
-  "oracle-server:/home/opc/apps/weatherbot-${deploy_commit}.tar.gz"
+  "${deploy_host}:/home/opc/apps/weatherbot-${deploy_commit}.tar.gz"
 
-ssh oracle-server "set -eu
+ssh "$deploy_host" "set -eu
 release=/home/opc/apps/weatherbot.release-${deploy_commit}
 archive=/home/opc/apps/weatherbot-${deploy_commit}.tar.gz
 mkdir -m 755 \"\$release\"
@@ -242,6 +245,8 @@ rm -f \"\$archive\"
 sudo -n systemctl stop weatherbot.service
 sudo -n cp --preserve=mode,ownership,timestamps \
   /var/lib/weatherbot/weatherbot.json \
+  /var/lib/weatherbot/weatherbot.json.predeploy-${deploy_commit}-${deploy_stamp}
+sudo -n chmod 600 \
   /var/lib/weatherbot/weatherbot.json.predeploy-${deploy_commit}-${deploy_stamp}
 mv /home/opc/apps/weatherbot \
   /home/opc/apps/weatherbot.rollback-${deploy_commit}-${deploy_stamp}
@@ -256,7 +261,8 @@ sudo -n journalctl -u weatherbot.service --since '10 minutes ago' --no-pager -n 
 
 If the new service does not become active, stop it, move the failed tree aside, move the recorded
 `weatherbot.rollback-*` directory back to `/home/opc/apps/weatherbot`, and start the service. Keep
-the data snapshot until the owner has completed the production review.
+the data snapshot until the owner has completed the production review; deleting older
+`predeploy-*` snapshots also needs his word, since they hold the only early usage history.
 
 ## Owner review
 

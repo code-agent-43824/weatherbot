@@ -1,47 +1,56 @@
-# Weather Provider Notes
+# Источники погоды
 
-Current production-safe sources:
+Какие источники поддерживает код, чем они ограничены, что рассмотрено и отклонено.
+Как получить ключ — в [credentials.md](credentials.md), как добавить новый источник —
+в [CLAUDE.md](../CLAUDE.md), какие включены на проде — в [STATUS.md](STATUS.md).
 
-- Open-Meteo: no key, no card, broad model coverage.
-- MET Norway Locationforecast: no key, requires a descriptive User-Agent.
-- 7Timer: no key, coarse but useful as an independent signal.
-- WeatherAPI.com: key is configured and verified on production.
-- Tomorrow.io: supported by code, enable with `TOMORROW_API_KEY` after account
-  registration.
-- Meteosource: supported by code, enable with `METEOSOURCE_API_KEY`.
+## Поддерживаются
 
-OpenWeather One Call 3.0 is supported by code but disabled in production:
+Один прогноз — это три точки маршрута, то есть до трёх запросов к каждому источнику.
+Лимиты бесплатных тарифов сверены со страницами провайдеров 2026-12-24.
 
-- It requires a separate One Call subscription and billing setup.
-- OpenWeather's account form can be inconvenient outside the United States.
-- Billing overage risk is not acceptable for the MVP.
+| Источник | Ключ | Ограничения |
+| --- | --- | --- |
+| Open-Meteo | нет | запрашиваем 9 дней |
+| MET Norway | нет | нужен внятный `USER_AGENT`; вероятности дождя нет, код её оценивает |
+| 7Timer | нет | грубый, но независимый |
+| WeatherAPI.com | `WEATHERAPI_KEY` | [100 000 запросов в месяц, прогноз на 3 дня][weatherapi]: для дальних поездок данных не даст |
+| Tomorrow.io | `TOMORROW_API_KEY` | [500 запросов в день и 25 в час][tomorrow]: около восьми разных маршрутов в час |
+| Meteosource | `METEOSOURCE_API_KEY` | [400 запросов в день][meteosource]; код ходит на бесплатный адрес `/api/v1/free/point` |
+| OpenWeather One Call 3.0 | `OPENWEATHER_API_KEY` | нужна отдельная подписка с оплатой; без дневного лимита расходов не включать |
 
-Additional candidates:
+[weatherapi]: https://www.weatherapi.com/pricing.aspx
+[tomorrow]: https://support.tomorrow.io/hc/en-us/articles/20273728362644-Free-API-Plan-Rate-Limits
+[meteosource]: https://www.meteosource.com/pricing
 
-- Visual Crossing: official free-plan docs say each account gets 1,000 free
-  weather records per day.
-- Tomorrow.io: has an API-only free plan with documented request limits. The
-  key is in the app dashboard under Development -> API Keys:
-  https://app.tomorrow.io/development/keys
-- Meteosource: has a free plan with 400 calls per day and email signup. The
-  code uses the documented free `/api/v1/free/point` endpoint with hourly data.
+## Рассмотрены, код их не поддерживает
 
-Russian/Russian-language providers checked:
+- **Visual Crossing** — на бесплатном тарифе
+  [1000 записей в день](https://www.visualcrossing.com/weather-data-editions).
+- **Яндекс Погода** — платная подписка через Yandex Cloud Marketplace.
+- **Гисметео** — API есть, но нужен `X-Gismeteo-Token`; способа получить его самостоятельно
+  и бесплатно не нашли.
+- **Meteo9** — экспорт в XML и JSON, но настройка ручная, с привязкой к IP и месту.
+- **RP5, Гидрометцентр (Meteoinfo)** — открытого API с прогнозом в JSON не нашли.
 
-- Gismeteo has an official API, but it requires an `X-Gismeteo-Token`; no
-  no-card self-service free key was found.
-- Meteo9 offers XML/JSON forecast export, but setup is manual and tied to a
-  specific IP address and place.
-- RP5 and Hydrometcenter/Meteoinfo do not look like clean self-service JSON
-  forecast APIs for this bot. Do not scrape private/mobile endpoints unless the
-  product decision explicitly changes.
+Закрытые и мобильные адреса российских сайтов не разбираем: изменить это может только
+решение владельца.
 
-Aggregation rule:
+## Как источники сводятся в один прогноз
 
-- Query all configured/available providers in parallel.
-- If rain probability and precipitation are close, average them.
-- If providers strongly disagree, show a warning and per-provider values.
-- For planned trips more than 7 days away, do not warn about disagreement; show
-  provider values separately because long-range forecasts are inherently weak.
-- Cache weather provider responses for at most 5 minutes to keep repeated
-  manual forecasts from burning provider quotas without making the data stale.
+Подробности — в `aggregateSourceSummaries` и `riskScoreForAggregate` в `src/aggregate.js`.
+
+1. Точка за точкой опрашиваются все настроенные источники сразу; отказ одного прогноз не роняет.
+2. По каждому источнику и окну (утро, день, вечер) берётся худшее из трёх точек.
+3. Источник без данных о дожде в голосовании не участвует. Если дождевых данных нет хотя бы
+   в одном окне, бот прямо говорит, что оценить поездку нельзя.
+4. Когда источников три и больше, резко выбивающиеся из общей картины отбрасываются.
+5. Вероятность и количество осадков усредняются. Балл риска складывается из доли источников
+   с дождём, силы дождя, средней вероятности и штрафа за расхождение; по нему считается вердикт.
+6. Если источники сильно расходятся, в конец сообщения добавляются предупреждение и значения
+   каждого.
+7. Для поездки дальше семи дней значения каждого источника показываются всегда, а
+   предупреждения нет: дальний прогноз слаб сам по себе.
+
+Ответы кэшируются не дольше пяти минут: повторные запросы не тратят квоту, а прогноз
+не устаревает.

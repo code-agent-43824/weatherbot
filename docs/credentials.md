@@ -1,138 +1,70 @@
-# Credential Checklist
+# Ключи и токены
 
-WeatherBot can run with no-key fallbacks, but production-quality address and
-weather decisions need a few external credentials. The code currently supports
-DaData, WeatherAPI.com, Tomorrow.io, Meteosource, OpenWeather, and OpenRouter
-environment variables.
+Обязателен только токен бота. Остальные ключи добавляют источники: без них бот работает
+на бесплатных службах, которым ключ не нужен. Значения кладут в файл окружения systemd
+на сервере или в локальный `.env`, в репозиторий — никогда. Полный список переменных —
+в `.env.example`.
 
-## Required For Production
+## Обязательно
 
-### DaData
+### Telegram — `BOT_TOKEN`
 
-Purpose: precise Russian address parsing, house-level geocoding, FIAS/KLADR
-metadata, and fewer false matches than Nominatim.
+1. В Telegram напишите [@BotFather](https://t.me/BotFather) и создайте бота командой `/newbot`.
+2. Скопируйте выданный токен. Кто им владеет, тот управляет ботом.
 
-Actions:
+## Стоит подключить
 
-1. Register at https://dadata.ru/.
-2. Confirm the account email.
-3. Open the profile/API section and copy the API key and secret key.
-4. Put them into the server environment as:
+### DaData — `DADATA_API_KEY`, `DADATA_SECRET_KEY`
 
-```bash
-DADATA_API_KEY=...
-DADATA_SECRET_KEY=...
-```
+Точный разбор российских адресов до дома и меньше ложных совпадений, чем у Nominatim.
 
-Use DaData Suggest Address for user input and Clean Address when a strict
-normalized address/geopoint is needed.
+1. Зарегистрируйтесь на <https://dadata.ru/> и подтвердите почту.
+2. Возьмите в профиле API-ключ и секретный ключ.
 
-### Stable Weather Provider
+Бот сначала спрашивает «Подсказки» — для них хватает `DADATA_API_KEY`. Если они не дали
+точки, а секретный ключ задан, он обращается к «Стандартизации». Не помогла и она —
+ищет через Nominatim.
 
-Purpose: independent precipitation probability, alerts, and more stable
-forecast coverage than no-key fallbacks.
+### WeatherAPI.com — `WEATHERAPI_KEY`
 
-Supported but disabled in production: OpenWeather One Call API 3.0.
+1. Зарегистрируйтесь на <https://www.weatherapi.com/>.
+2. Скопируйте ключ из личного кабинета.
 
-Do not enable this provider unless a daily billing limit is set and the billing
-country/card constraints are acceptable. WeatherBot currently keeps
-`OPENWEATHER_API_KEY` empty on production to avoid accidental overage.
+### Tomorrow.io — `TOMORROW_API_KEY`
 
-Actions:
+1. Зарегистрируйтесь на <https://app.tomorrow.io/>.
+2. Скопируйте ключ со страницы <https://app.tomorrow.io/development/keys>.
 
-1. Register at https://openweathermap.org/.
-2. Create an API key in the OpenWeather account dashboard.
-3. Enable/subscribe to One Call API 3.0.
-4. Wait for key activation if the dashboard says it is pending.
-5. Put it into the server environment as:
+### Meteosource — `METEOSOURCE_API_KEY`
 
-```bash
-OPENWEATHER_API_KEY=...
-```
+1. Зарегистрируйтесь на <https://www.meteosource.com/>.
+2. Скопируйте ключ из личного кабинета.
 
-Alternative: WeatherAPI.com forecast API.
+Лимиты бесплатных тарифов — в [weather-providers.md](weather-providers.md).
 
-Actions:
+## Не включать без лимита расходов
 
-1. Register at https://www.weatherapi.com/.
-2. Copy the API key from the account dashboard.
-3. Put it into the server environment as:
+### OpenWeather One Call 3.0 — `OPENWEATHER_API_KEY`
 
-```bash
-WEATHERAPI_KEY=...
-```
+Код его поддерживает, но на проде ключ должен оставаться пустым, пока не задан дневной лимит
+расходов: решение владельца, причина — риск перерасхода. Если решение изменится:
 
-Alternative: Tomorrow.io forecast API.
+1. Зарегистрируйтесь на <https://openweathermap.org/> и создайте ключ.
+2. Подключите подписку One Call API 3.0 и **сразу задайте дневной лимит вызовов**.
+3. Дождитесь активации ключа.
 
-Actions:
+## По желанию
 
-1. Register or sign in at https://app.tomorrow.io/.
-2. Open Development -> API Keys: https://app.tomorrow.io/development/keys.
-3. Copy the API key from that page.
-4. Put it into the server environment as:
+### OpenRouter — `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`
 
-```bash
-TOMORROW_API_KEY=...
-```
+Языковая модель может поправить только вводную строку прогноза. Любая другая правка,
+ошибка или таймаут — и уходит исходный текст.
 
-Alternative: Meteosource forecast API.
+1. Создайте ключ на <https://openrouter.ai/> и задайте ему лимит расходов.
+2. Проверьте, что модель из `OPENROUTER_MODEL` ещё есть в каталоге
+   <https://openrouter.ai/models>: бесплатные варианты оттуда исчезают без предупреждения.
 
-Actions:
+## Ключ не нужен
 
-1. Register at https://www.meteosource.com/.
-2. Copy the API key from the account dashboard.
-3. Put it into the server environment as:
-
-```bash
-METEOSOURCE_API_KEY=...
-```
-
-Additional candidates to evaluate before adding another paid/billing-sensitive
-provider:
-
-- Visual Crossing: 1,000 free records/day according to their free-plan docs.
-Weather provider HTTP responses may be cached in memory with
-`WEATHER_CACHE_TTL_MS`, but the application caps the value at 300000 ms
-(5 minutes) to avoid stale forecasts.
-
-Russian-market alternative: Yandex Weather API.
-
-Actions:
-
-1. Buy or enable a Yandex Weather API subscription in Yandex Cloud Marketplace.
-2. Link the subscription to Yandex Weather.
-3. Copy the shown API key.
-4. Put it into the server environment as:
-
-```bash
-YANDEX_WEATHER_API_KEY=...
-```
-
-## Optional
-
-### OpenRouter
-
-Purpose: lightly edit the final Telegram forecast text. Weather facts,
-source counts, rain strength, and safety recommendations remain deterministic.
-If the model output contains forbidden details or loses required facts, the bot
-sends the deterministic draft instead.
-
-Actions:
-
-1. Sign in at https://openrouter.ai/.
-2. Create an API key.
-3. Set a credit limit for the key.
-4. Put it into the server environment as:
-
-```bash
-OPENROUTER_API_KEY=...
-OPENROUTER_MODEL=openai/gpt-oss-120b:free
-```
-
-## No Key Needed
-
-- Open-Meteo
-- MET Norway Locationforecast
-- 7Timer
-- Nominatim, as MVP fallback only, with a valid User-Agent and strict rate
-  discipline
+Open-Meteo, MET Norway, 7Timer и Nominatim. MET Norway и Nominatim требуют внятный
+`USER_AGENT`, а Nominatim ещё и не чаще одного запроса в секунду.

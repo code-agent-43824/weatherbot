@@ -1,78 +1,89 @@
 # WeatherBot
 
-Simple Telegram bot for motorcyclist weather notes.
+Telegram-бот для мотоциклистов: ехать сегодня на мотоцикле или нет, и не попадёт ли
+человек под дождь по дороге. Прогноз собирается из нескольких независимых источников.
 
-The bot supports multiple scenarios per user:
+У пользователя может быть несколько сценариев двух видов:
 
-- `/regular` - add a daily home/office/home commute forecast.
-- `/planned` - add a daily forecast for a planned trip date and destination.
+- **регулярный** — ежедневный прогноз на маршрут дом → офис → дом;
+- **поездка** — ежедневный прогноз на выбранную дату и маршрут в одну сторону.
 
-It stores user settings, address logs, and forecast messages in a local JSON file.
-Addresses are stored in clear text by product decision.
+Аватар бота — `assets/bot-avatar-sunny-moto.png`.
 
-## Run
+## Запуск
+
+Нужен Node.js — версия в поле `engines` в `package.json`. Зависимостей нет, ставить
+ничего не нужно.
 
 ```bash
 BOT_TOKEN=123456:token npm start
 ```
 
-## Commands
+Сам бот файл `.env` не читает. Чтобы взять настройки из файла, скопируйте `.env.example`
+в `.env`, заполните и запустите (нужен Node 20.6 или новее):
 
-- `/intro` - explain how the bot works and how to configure it. The same
-  introduction is shown automatically on a user's first private interaction.
-- `/regular` - add a regular commute scenario.
-- `/planned` - add a planned trip scenario.
-- `/scenarios` - list configured scenarios.
-- `/forecast` - send forecasts for all active scenarios immediately.
-- `/forecast 2` - send a forecast for scenario 2.
-- `/stop` - stop scheduled messages for all scenarios while keeping settings.
-- `/stop 2` - stop scheduled messages for scenario 2.
-- `/reset` - delete all scenarios and start over.
+```bash
+node --env-file=.env src/bot.js
+```
 
-After a scenario is created, the bot immediately sends a preliminary forecast
-and schedules the next refined forecast for the user's configured time on the
-following day. Expired planned-trip scenarios are deleted automatically with a
-notification.
+Проверка перед коммитом — синтаксис всех модулей и все тесты:
 
-## Data Sources
+```bash
+npm run check
+```
 
-The bot can use production credentials when configured:
+## Настройки
 
-- DaData for Russian address geocoding (`DADATA_API_KEY`,
-  `DADATA_SECRET_KEY`).
-- WeatherAPI.com forecast API (`WEATHERAPI_KEY`).
-- Tomorrow.io forecast API (`TOMORROW_API_KEY`).
-- Meteosource forecast API (`METEOSOURCE_API_KEY`).
-- OpenWeather One Call API 3.0 (`OPENWEATHER_API_KEY`) is supported by code,
-  but is disabled on production until billing risk is acceptable.
+Все переменные перечислены в `.env.example`, там же значения по умолчанию. Обязательна
+только `BOT_TOKEN`. Где взять ключи — в [docs/credentials.md](docs/credentials.md).
 
-Weather API responses are cached in memory for up to 5 minutes. The optional
-`WEATHER_CACHE_TTL_MS` setting is capped at 300000 even if set higher.
+| Переменная | Что задаёт |
+| --- | --- |
+| `BOT_TOKEN` | токен бота; без него процесс сразу завершается |
+| `DATA_FILE` | путь к файлу хранилища |
+| `POLL_TIMEOUT_SECONDS` | сколько секунд Telegram держит запрос новых сообщений |
+| `USER_AGENT` | подпись запросов; её требуют Nominatim и MET Norway |
+| `WEATHER_CACHE_TTL_MS` | срок кэша погоды, не больше 5 минут даже при большем значении |
+| `OPENROUTER_MODEL` | модель для правки текста, действует вместе с `OPENROUTER_API_KEY` |
 
-The current no-key fallbacks are:
+## Команды бота
 
-- Nominatim for Russian geocoding with a custom User-Agent. The MVP tries
-  normalized Russian address variants and may fall back to a street/district
-  point when an exact house is absent from OpenStreetMap data.
-- Open-Meteo forecast API.
-- MET Norway Locationforecast API.
-- 7Timer civil forecast API.
+Кнопки под полем ввода: Прогноз, Сценарии, Регулярный, Поездка, Сброс, Помощь.
 
-Forecast facts and safety decisions are deterministic. If `OPENROUTER_API_KEY`
-is configured, an LLM may lightly edit the final Telegram text under a strict
-prompt; invalid or overbroad edits are discarded and the deterministic draft is
-sent instead.
+- `/start`, `/intro` — как работает бот и как его настроить. То же описание приходит
+  само при первом личном сообщении.
+- `/regular` — добавить регулярный маршрут.
+- `/planned` — добавить поездку.
+- `/scenarios` — список сценариев.
+- `/forecast` — прогноз сейчас по всем активным сценариям, `/forecast 2` — по сценарию 2.
+- `/stop` — остановить отправку по всем сценариям, `/stop 2` — по сценарию 2. Настройки
+  сохраняются, но команды «возобновить» нет: сценарий настраивают заново.
+- `/reset` — удалить все сценарии.
+- `/help` — краткая справка.
 
-See [docs/credentials.md](docs/credentials.md) for the credential checklist and
-[docs/weather-providers.md](docs/weather-providers.md) for provider notes.
+После настройки бот сразу присылает первый прогноз, а со следующего дня пишет в выбранное
+время. Прошедшие поездки он удаляет сам и сообщает об этом.
 
-## Usage report
+## Данные
 
-`scripts/usage-report.mjs` prints an anonymous Russian summary of how people used the
-bot: funnel, scenarios, forecasts, retention. It only reads the store and its
-`predeploy-*` snapshots and prints no Telegram IDs, addresses, cities or messages. It has
-no imports from `src/`, so it runs on the server without a deploy. `SERVER` is the SSH
-alias of the Oracle host. The heap limit keeps the report from crowding the running bot:
+Настройки, распознанные адреса и отправленные прогнозы лежат в одном JSON-файле.
+Адреса хранятся открытым текстом — это решение владельца; файл доступен на чтение только
+тому, от чьего имени работает бот.
+
+Источники погоды и правила их сведения — в
+[docs/weather-providers.md](docs/weather-providers.md). Адреса ищет DaData, а без ключа или
+при его отказе — Nominatim; если точного дома нет, берётся улица или район.
+
+Факты и вердикт считает код. Если задан `OPENROUTER_API_KEY`, языковой модели разрешено
+менять только вводную строку `🌦️`; при любой другой правке уходит исходный текст.
+
+## Сводка об использовании
+
+`scripts/usage-report.mjs` печатает обезличенную сводку: путь пользователя, сценарии,
+прогнозы, сколько дней пользовались. Скрипт только читает хранилище и снимки `predeploy-*`;
+Telegram ID, адресов, городов и сообщений в выводе нет. Он не импортирует ничего из `src/`,
+поэтому запускается на сервере без деплоя. `SERVER` — SSH-алиас сервера; ограничение памяти
+нужно, чтобы не теснить работающего бота:
 
 ```bash
 scp scripts/usage-report.mjs "$SERVER:usage-report.mjs"
@@ -80,7 +91,8 @@ ssh "$SERVER" 'sudo -n "$(command -v node)" --max-old-space-size=128 "$HOME/usag
 ssh "$SERVER" 'rm "$HOME/usage-report.mjs"'
 ```
 
-## Deploy
+## Деплой
 
-The service is deployed on the Oracle server from the `main` branch. Runtime
-secrets are stored outside the repository in the systemd environment file.
+Сервис работает на сервере Oracle, секреты лежат там же в файле окружения systemd. Push
+в `main` ничего не выкатывает: деплой ручной, процедура и откат — в разделе «Deployment»
+в [CLAUDE.md](CLAUDE.md). Что развёрнуто сейчас — в [docs/STATUS.md](docs/STATUS.md).
