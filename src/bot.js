@@ -6,6 +6,7 @@ import { buildForecastDetails } from './forecast-details.js';
 import { callTelegram, isChatRefusal, sendMessage, registerBotCommands } from './telegram.js';
 import { requireBotToken } from './config.js';
 import { scenarioSendDecision } from './schedule.js';
+import { migrateUserState } from './user-state.js';
 import { geocodeRussia } from './geocode.js';
 import { collectWeather, openMeteo } from './weather.js';
 import { polishForecastWithLlm } from './llm.js';
@@ -72,38 +73,6 @@ function userState(tgId) {
   };
   migrateUserState(store.users[key]);
   return store.users[key];
-}
-
-function migrateUserState(user) {
-  if (!Array.isArray(user.scenarios)) user.scenarios = [];
-  if (!Object.hasOwn(user, 'introShownAt')) {
-    user.introShownAt = user.createdAt || new Date().toISOString();
-  }
-  if (!Number.isInteger(user.nextScenarioId) || user.nextScenarioId < 1) {
-    user.nextScenarioId = user.scenarios.reduce((max, scenario) => Math.max(max, Number(scenario.id) || 0), 0) + 1;
-  }
-  if (user.setup && !user.setup.settings) {
-    user.setup = {
-      mode: user.mode || 'regular',
-      step: user.setup.step,
-      settings: user.settings || {},
-    };
-  }
-  if (user.mode && user.settings && !user.scenarios.length) {
-    user.scenarios.push({
-      id: user.nextScenarioId,
-      mode: user.mode,
-      settings: user.settings,
-      stopped: Boolean(user.stopped),
-      lastSentDate: user.lastSentDate || null,
-      createdAt: user.createdAt || new Date().toISOString(),
-    });
-    user.nextScenarioId += 1;
-  }
-  delete user.mode;
-  delete user.settings;
-  delete user.stopped;
-  delete user.lastSentDate;
 }
 
 function startScenarioSetup(user, mode) {

@@ -66,10 +66,12 @@ scenarios carry `home`/`office` points; `planned` ones carry `base`/`destination
   single `.tmp` file plus `rename`. Both halves are load-bearing: the snapshot keeps a store
   mutated mid-write out of the file, and the one shared `.tmp` path is only safe because the
   chain guarantees one write at a time. Parallelise those writes and they clobber each other.
-- `migrateUserState(user)` is the only schema-migration point. It runs on load, inside
+- `migrateUserState(user)` (`src/user-state.js`) is the only schema-migration point. It runs on load, inside
   `userState()`, and at the top of each scheduler pass. Older single-scenario users are folded
   into `scenarios[]` there, so a new field gets its default in that function rather than being
-  assumed present. The store on the server predates several of these fields.
+  assumed present. The store on the server predates several of these fields. It also returns a
+  scenario that lacks an address, date or send time to `user.setup`: such a scenario looks
+  active but `scenarioSendDecision` answers `wait` forever.
 
 **Forecast pipeline** (`buildForecast`): `routePoints(from, to)` makes three points (origin,
 midpoint, destination) → `collectWeather` queries every configured provider for every point via
