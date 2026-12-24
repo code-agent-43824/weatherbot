@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { aggregateWindows, aggregateSourceSummaries, templateForecast } from '../src/aggregate.js';
 import { metNorwayWindow, tomorrowWindow, openWeatherWindow } from '../src/weather.js';
-import { validatePolished } from '../src/llm.js';
 
 for (const mode of ['regular', 'planned']) {
   for (const missing of ['all', 'morning', 'day', 'evening']) {
@@ -71,20 +70,4 @@ test('MET Norway: a six-hour total is never taken for an hour, the temperature s
   delete row.data.next_1_hours;
   const { rainProb, rainMm, tempMin, icy } = windowOf();
   assert.deepEqual({ rainProb, rainMm, tempMin, icy }, { rainProb: null, rainMm: null, tempMin: 10, icy: false });
-});
-
-const draft = [
-  '🏍️ Сценарий #1: регулярный', '📍 А → Б', '📅 Дата: 2026-11-10',
-  '🌦️ По нескольким источникам.', '🌅 утро: +10°C, дождь',
-  '☀️ день: данных пока нет', '🌆 вечер: сухо', '✅ Итог: на мото лучше не ехать.',
-].join('\n');
-
-test('LLM cannot reverse the verdict, change numbers, hide missing data or rewrite route', () => {
-  for (const [before, after] of [
-    ['на мото лучше не ехать', 'можно ехать на мото'],
-    ['+10°C', '+25°C'], ['данных пока нет', 'сухо'], ['утро: +10°C, дождь', 'утро: +10°C, сухо'],
-    ['А → Б', 'А → В'], ['2026-11-10', '2026-11-11'],
-  ]) assert.equal(validatePolished(draft.replace(before, after), draft), false);
-  assert.equal(validatePolished(draft + '\nЕхать можно.', draft), false);
-  assert.equal(validatePolished(draft.replace('По нескольким источникам.', 'Сводка: По нескольким источникам.'), draft), true);
 });

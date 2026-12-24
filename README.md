@@ -44,7 +44,6 @@ npm run check
 | `POLL_TIMEOUT_SECONDS` | сколько секунд Telegram держит запрос новых сообщений |
 | `USER_AGENT` | подпись запросов; её требуют Nominatim и MET Norway |
 | `WEATHER_CACHE_TTL_MS` | срок кэша погоды, не больше 5 минут даже при большем значении |
-| `OPENROUTER_MODEL` | модель для правки текста, действует вместе с `OPENROUTER_API_KEY` |
 
 ## Команды бота
 
@@ -75,8 +74,8 @@ npm run check
 [docs/weather-providers.md](docs/weather-providers.md). Адреса ищет DaData, а без ключа или
 при его отказе — Nominatim; если точного дома нет, берётся улица или район.
 
-Факты и вердикт считает код. Если задан `OPENROUTER_API_KEY`, языковой модели разрешено
-менять только вводную строку `🌦️`; при любой другой правке уходит исходный текст.
+Факты, текст и вердикт считает код, языковой модели в боте нет. Если в часы поездки
++3 °C и ниже, снег или ледяной дождь, бот советует не ехать независимо от дождя.
 
 ## Сводка об использовании
 
@@ -90,6 +89,16 @@ Telegram ID, адресов, городов и сообщений в вывод�
 scp scripts/usage-report.mjs "$SERVER:usage-report.mjs"
 ssh "$SERVER" 'sudo -n "$(command -v node)" --max-old-space-size=128 "$HOME/usage-report.mjs" /var/lib/weatherbot'
 ssh "$SERVER" 'rm "$HOME/usage-report.mjs"'
+```
+
+## Сверка вердикта с фактом
+
+`scripts/verify-forecast.mjs` берёт архивные прогнозы Open-Meteo и наблюдения пяти аэропортов
+и считает, как часто правило ошибается. Ключи не нужны, данные пользователей не участвуют,
+период занимает несколько минут:
+
+```bash
+node scripts/verify-forecast.mjs --from 2025-11-01 --to 2026-03-31 --baseline
 ```
 
 ## Деплой

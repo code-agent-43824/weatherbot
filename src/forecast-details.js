@@ -25,8 +25,6 @@ function windowNeedsDetails(aggregate, longRange) {
   return longRange || Boolean(aggregate.conflict);
 }
 
-// Блок приклеивается к сообщению уже после LLM-редактуры: он состоит из чисел
-// и названий провайдеров, то есть из того, что валидатор редактуры запрещает.
 export function buildForecastDetails(windows, options = {}) {
   const longRange = Boolean(options.longRange);
   const rows = [];

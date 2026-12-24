@@ -40,7 +40,7 @@ test('SIGTERM during initial forecast send waits for lastSentDate to be saved', 
   `);
   const child = fork(preload, [], {
     execArgv: [], silent: true,
-    env: { ...process.env, BOT_TOKEN: 'test-only', DATA_FILE: dataFile, OPENROUTER_API_KEY: '',
+    env: { ...process.env, BOT_TOKEN: 'test-only', DATA_FILE: dataFile,
       OPENWEATHER_API_KEY: '', WEATHERAPI_KEY: '', TOMORROW_API_KEY: '', METEOSOURCE_API_KEY: '' },
   });
   t.after(() => { if (child.exitCode === null) child.kill('SIGKILL'); });

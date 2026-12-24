@@ -16,6 +16,7 @@ npm run check                  # node --check every src/*.js + run the whole tes
 node --test test/non-overlapping-runner.test.js   # run one test file
 node --test --test-name-pattern 'unlocks after'   # run one test by name
 node scripts/usage-report.mjs <store dir>   # anonymous usage summary, read-only (README.md)
+node scripts/verify-forecast.mjs --from 2025-11-01 --to 2026-03-31 --baseline   # verdict vs observations
 ```
 
 `npm run check` is the full gate: there is no linter, no formatter and no build step, and there
@@ -49,7 +50,8 @@ after 3s — the process is meant to stay alive.
    over — silently, and more often the more users there are. A commute may run up to
    `commuteCatchUpMinutes` late, after which the day is closed with a log line rather than a
    breakfast forecast at lunchtime; a planned trip forecasts a future date, so it catches up
-   however late it is.
+   however late it is, but stays silent until `tripForecastStart`. From 18:00 local time a commute
+   forecast is about tomorrow (`commuteForecastDate`); `lastSentDate` is still the day of sending.
 
    A failed send leaves the day open, so the next tick retries it. The exception is
    `isChatRefusal` (`src/telegram.js`): a blocked bot stays blocked, so that day is closed after
@@ -72,7 +74,7 @@ scenarios carry `home`/`office` points; `planned` ones carry `base`/`destination
   `userState()`, and at the top of each scheduler pass. Older single-scenario users are folded
   into `scenarios[]` there, so a new field gets its default in that function rather than being
   assumed present. The store on the server predates several of these fields. It also returns a
-  scenario that lacks an address, date or send time to `user.setup`: such a scenario looks
+  scenario that lacks an address, a calendar date or a send time to `user.setup`: such a scenario looks
   active but `scenarioSendDecision` answers `wait` forever.
 
 **Forecast pipeline** (`buildForecast`): `routePoints(from, to)` makes three points (origin,
@@ -81,14 +83,14 @@ midpoint, destination) → `collectWeather` queries every configured provider fo
 fatal → `aggregateWindows` slices morning/day/evening hour windows → `aggregateSourceSummaries`
 collapses per-source summaries, drops outliers by a median risk score and derives the
 rain-consensus fields (`rainySourceCount`, `rainMajority`, `severeVotes`, `conflict`) →
-`templateForecast` renders the Russian message → `polishForecastWithLlm` may restyle its heading →
-`buildForecastDetails` (`src/forecast-details.js`) appends the per-source block **after** that
-polish → `deliverForecast` sends the text and only then appends it, with the whole `windows`
+`templateForecast` renders the Russian message → `buildForecastDetails`
+(`src/forecast-details.js`) appends the per-source block → `deliverForecast` sends the text and only then appends it, with the whole `windows`
 object, to `store.forecastLogs`.
 
-The per-source block is appended after editing. The editor must copy the scenario, route,
-date, all weather-window lines and verdict byte-for-byte; only the fixed `🌦️` heading has
-a small allowlisted cosmetic variant. Any other change falls back to the original draft.
+Ice outranks rain: `aggregateWindows` sets `window.icy` over **all** source summaries, and both
+recommendations check it before rain completeness. Do not move it into `aggregateSourceSummaries`:
+that function drops a source for its rain data, and the frost signal would go with it. The rank in
+`rainLevel` feeds the risk score, the word comes only from millimetres per hour.
 
 Missing rain data in any window produces an explicit insufficient-data verdict, never a
 favorable ride recommendation. Temperature-only sources are not dry rain votes.
@@ -97,7 +99,7 @@ date rollover, before selecting windows.
 
 All JSON requests go through `src/http.js`: bounded fetch plus JSON-body reading, errors
 without URLs, headers, response bodies or original error causes. Weather keeps its existing
-retry/4xx policy. Telegram sends and OpenRouter use 15s; geocoding uses 10s; polling allows
+retry/4xx policy. Telegram sends use 15s; geocoding uses 10s; polling allows
 its long-poll timeout plus 10s. Never reintroduce credential-bearing URLs into logs.
 
 `src/task-tracker.js` closes task admission and drains current work on SIGTERM/SIGINT.
@@ -149,6 +151,7 @@ entry proves a forecast was built, not delivered; the report collapses such seri
 - `src/bot.js` exports nothing: it wires the modules together and owns the store, the command
   handlers and the loops. Logic worth testing is extracted into its own module with a
   `node:test` file under `test/` — `src/non-overlapping-runner.js` is the pattern to follow.
+  Dialogs are tested on the real process through `talkToBot` (`test/bot-process.js`).
   A module must stay importable without side effects, or it takes the test runner down with it.
 - Every environment variable the process reads is listed in `.env.example`; runtime values live
   in the systemd environment file on the server. `test/docs.test.js` checks that list, the

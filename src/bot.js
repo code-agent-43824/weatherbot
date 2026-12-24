@@ -17,7 +17,6 @@ import { commuteForecastDate, scenarioSendDecision, tripForecastStart } from './
 import { migrateUserState } from './user-state.js';
 import { geocodeRussia } from './geocode.js';
 import { collectWeather, openMeteo } from './weather.js';
-import { polishForecastWithLlm } from './llm.js';
 import {
   aggregateWindows,
   templateForecast,
@@ -231,12 +230,9 @@ async function buildForecast(user, scenario, targetDate) {
   scenario.settings.timezone = timezone;
   const date = targetDate || commuteForecastDate(new Date(), timezone);
   const windows = aggregateWindows(weather, date, timezone);
-  const draftText = templateForecast(scenario, date, windows);
-  const polishedText = await polishForecastWithLlm(draftText);
+  const text = templateForecast(scenario, date, windows);
   const longRange = scenario.mode === 'planned' && daysUntil(date, timezone) > 7;
   const details = buildForecastDetails(windows, { longRange });
-  const finalText = details ? `${polishedText}\n${details}` : polishedText;
-
   return {
     tgId: user.tgId,
     scenarioId: scenario.id,
@@ -247,7 +243,7 @@ async function buildForecast(user, scenario, targetDate) {
       : { from: scenario.settings.base.district, to: scenario.settings.destination.district },
     createdAt: new Date().toISOString(),
     windows,
-    message: finalText,
+    message: details ? `${text}\n${details}` : text,
   };
 }
 
