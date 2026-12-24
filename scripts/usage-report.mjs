@@ -12,7 +12,7 @@ import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const storeName = 'weatherbot.json';
-export const logCap = 500; // maxForecastLogs и maxAddressLogs в src/bot.js
+export const logCap = 500; // maxForecastLogs в src/bot.js; журнал адресов старых релизов обрезался так же
 const minute = 60_000;
 // До релиза после 65583a6 неудачная отправка писала запись на каждом тике планировщика.
 const retryGapMs = 3 * minute;
@@ -23,14 +23,24 @@ const firstForecastMs = 5 * minute;
 const staleDays = 2;
 const fallbackTimezone = 'Europe/Moscow';
 
-const setupSteps = {
+export const setupSteps = {
   home: 'адрес дома',
   office: 'адрес офиса',
+  outTime: 'время выезда',
+  backTime: 'время обратного выезда',
+  days: 'дни поездок',
   base: 'адрес отправления',
   tripDate: 'дата поездки',
   destination: 'адрес назначения',
   time: 'время отправки',
 };
+
+// Через сколько дней после отправки должна быть следующая: бот пишет только о днях поездок.
+// Старым сценариям без дней — каждый день.
+function longestPause(days) {
+  if (!days?.length) return 1;
+  return Math.max(...days.map((day, i) => (days[i + 1] ?? days[0] + 7) - day));
+}
 
 const forecastKinds = {
   first: 'первый, сразу после настройки',
@@ -205,7 +215,7 @@ export function buildUsageReport(sources, now = Date.now()) {
   const active = currentScenarios.filter((scenario) => !scenario.stopped);
   const isStale = (scenario) => {
     const lastMark = Date.parse(scenario.lastSentDate || scenario.createdAt);
-    return Number.isFinite(lastMark) && now - lastMark > (staleDays + 1) * 24 * 60 * minute;
+    return Number.isFinite(lastMark) && now - lastMark > (staleDays + longestPause(scenario.settings?.days)) * 24 * 60 * minute;
   };
 
   const daysPerUser = new Map();

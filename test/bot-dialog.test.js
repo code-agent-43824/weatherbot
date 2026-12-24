@@ -2,33 +2,131 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { point, talkToBot } from './bot-process.js';
+import { openMeteoResponse } from './hours.js';
 
 const limit = { timeout: 20_000 };
+const rides = { outTime: '08:00', backTime: '18:00', days: [1, 2, 3, 4, 5] };
 const commute = (extra = {}) => ({
   id: 1, mode: 'regular', stopped: false, lastSentDate: null, createdAt: '2026-01-01T00:00:00.000Z',
-  settings: { home: point, office: point, time: '18:30', timezone: 'Europe/Moscow', ...extra },
+  settings: { home: point, office: point, time: '20:00', timezone: 'Europe/Moscow', ...rides, ...extra },
 });
+const warm = openMeteoResponse('2026-12-24', { overrides: {} });
 
-test('in the evening every way to get a commute forecast is about tomorrow', limit, async (t) => {
-  const now = '2026-12-24T18:30:00+03:00';
-  const scheduled = await talkToBot(t, { now, user: { scenarios: [commute()] }, schedulerTicks: 2 });
-  const asked = await talkToBot(t, { now, user: { scenarios: [commute()] }, messages: ['Прогноз'] });
-  const configured = await talkToBot(t, {
-    now, messages: ['08:30'], user: { setup: { mode: 'regular', step: 'time', settings: { home: point, office: point } } },
-  });
+test('an evening forecast is about tomorrow however it is asked for', limit, async (t) => {
+  const now = '2026-12-24T20:00:00+03:00';
+  const [scheduled, asked] = await Promise.all([
+    talkToBot(t, { now, weather: warm, user: { scenarios: [commute()] }, schedulerTicks: 2 }),
+    talkToBot(t, { now, weather: warm, user: { scenarios: [commute()] }, messages: ['Прогноз'] }),
+  ]);
 
-  for (const { texts } of [scheduled, asked, configured]) assert.match(texts.at(-1), /Дата: 2026-12-25/);
+  for (const { texts } of [scheduled, asked]) {
+    assert.match(texts.at(-1), /^🏍️ Можно ехать.*\nТест → Тест, завтра, пт 25 декабря\nтуда 08:00: \+15 °C, дождь 0%\nобратно 18:00:/);
+  }
   assert.equal(scheduled.sent.length, 1);
   assert.equal(scheduled.user.scenarios[0].lastSentDate, '2026-12-24', 'дата отправки, а не прогноза');
-  assert.equal(configured.user.scenarios[0].lastSentDate, '2026-12-24');
+  const [entry] = scheduled.store.forecastLogs;
+  assert.deepEqual([entry.date, entry.level, entry.rides.length, entry.source], ['2026-12-25', 'go', 2, 'Open-Meteo']);
 });
 
-test('before the evening the commute forecast is about today', limit, async (t) => {
-  const { texts } = await talkToBot(t, {
-    now: '2026-12-24T17:59:00+03:00', user: { scenarios: [commute()] }, messages: ['/forecast'],
+test('during the day only the way back is left, on Friday evening the schedule is silent', limit, async (t) => {
+  const [daytime, friday] = await Promise.all([
+    talkToBot(t, { now: '2026-12-24T12:00:00+03:00', weather: warm, user: { scenarios: [commute()] }, messages: ['/forecast'] }),
+    talkToBot(t, { now: '2026-12-25T20:00:00+03:00', weather: warm, user: { scenarios: [commute()] }, schedulerTicks: 2 }),
+  ]);
+
+  assert.match(daytime.texts.at(-1), /сегодня, чт 24 декабря\nобратно 18:00/);
+  assert.doesNotMatch(daytime.texts.at(-1), /туда/);
+  assert.equal(friday.sent.length, 0);
+});
+
+test('setup asks for the rides after the addresses and sends the first forecast', limit, async (t) => {
+  const { texts, sent, user } = await talkToBot(t, {
+    now: '2026-12-24T12:00:00+03:00',
+    weather: warm,
+    user: { setup: { mode: 'regular', step: 'outTime', settings: { home: point, office: point } } },
+    messages: ['завтра', '09:00', '09:30', '19:00', 'пн чт', '20:00'],
   });
 
-  assert.match(texts.at(-1), /Дата: 2026-12-24/);
+  assert.match(texts[0], /Не понял время/);
+  assert.match(texts[1], /выезжаете обратно/);
+  assert.match(texts[2], /хотя бы на час позже утреннего, в 09:00/);
+  assert.match(texts[3], /В какие дни/);
+  assert.deepEqual(sent[3].reply_markup.keyboard[0].map((button) => button.text), ['Будни', 'Каждый день']);
+  assert.match(texts[4], /Во сколько присылать/);
+  assert.match(texts[5], /Тест → Тест: пн, чт, туда 09:00, обратно 19:00 — прогноз в 20:00/);
+  assert.match(texts[6], /сегодня, чт 24 декабря\nобратно 19:00/);
+  assert.equal(user.setup, null);
+  const { settings, lastSentDate } = user.scenarios[0];
+  assert.deepEqual([settings.outTime, settings.backTime, settings.days, settings.time], ['09:00', '19:00', [1, 4], '20:00']);
+  assert.equal(lastSentDate, '2026-12-24');
+});
+
+test('a setup left at the send time by the previous release is completed with the rides', limit, async (t) => {
+  const { texts, user } = await talkToBot(t, {
+    user: { setup: { mode: 'regular', step: 'time', settings: { home: point, office: point } } }, messages: ['07:30'],
+  });
+
+  assert.match(texts[0], /выезжаете из дома/);
+  assert.deepEqual([user.setup.step, user.setup.settings.time], ['outTime', '07:30']);
+});
+
+test('an old scenario says its rides are assumed until /edit confirms them', limit, async (t) => {
+  const { outTime, backTime, days, ...old } = commute().settings;
+  const { texts, user } = await talkToBot(t, {
+    now: '2026-12-24T12:00:00+03:00',
+    weather: warm,
+    user: { scenarios: [{ ...commute(), settings: old }] },
+    messages: ['/forecast', '/edit 1', '08:00', '18:30', 'Будни', 'Готово', '/forecast'],
+  });
+
+  assert.match(texts[0], /Это предположение: вы ездите по будням, туда 08:00, обратно 18:00.*\/edit 1/);
+  assert.match(texts[1], /Сейчас: 08:00\. Во сколько вы выезжаете/);
+  assert.match(texts[4], /туда 08:00, обратно 18:30.*\n.*\n.*\n\nЧто изменить\?/);
+  assert.doesNotMatch(texts.at(-1), /предположение/);
+  assert.deepEqual(user.scenarios[0].settings, { ...old, ...rides, backTime: '18:30' });
+  assert.equal(Object.hasOwn(user, 'edit'), false);
+});
+
+test('edit changes the thresholds and keeps the addresses', limit, async (t) => {
+  const { texts, user } = await talkToBot(t, {
+    user: { scenarios: [commute()] },
+    messages: ['Изменить', 'Дождь', 'Еду в дождевике', 'Холод', '-5', '10', 'Время прогноза', '7:15', 'Готово'],
+  });
+
+  assert.match(texts[0], /Дождь: не хочу мокнуть\.\nХолод: не ехать только при риске гололёда\./);
+  assert.match(texts[4], /от 3 до 25/);
+  assert.match(texts[5], /Дождь: еду в дождевике\.\nХолод: не ехать ниже \+10 °C\./);
+  assert.deepEqual(user.scenarios[0].settings, { ...commute().settings, raincoat: true, minTemp: 10, time: '07:15' });
+});
+
+test('an interrupted edit changes nothing and names scenarios when there are several', limit, async (t) => {
+  const two = [commute(), { ...commute(), id: 2 }];
+  const [interrupted, several, wrong] = await Promise.all([
+    talkToBot(t, { user: { scenarios: [commute()] }, messages: ['/edit', 'Время и дни поездок', '10:00', '/scenarios', '21:00'] }),
+    talkToBot(t, { user: { scenarios: two }, messages: ['/edit'] }),
+    talkToBot(t, { user: { scenarios: two }, messages: ['/edit 7'] }),
+  ]);
+
+  assert.deepEqual(interrupted.user.scenarios, [commute()]);
+  assert.match(interrupted.texts.at(-1), /Не понял/);
+  assert.match(several.texts[0], /Какой сценарий изменить/);
+  assert.match(wrong.texts[0], /Не нашёл сценарий/);
+});
+
+test('new trips are switched off, an existing one lives to its date without a verdict', limit, async (t) => {
+  const trip = { ...commute(), mode: 'planned', settings: { base: point, destination: point, tripDate: '2026-12-26', time: '08:00', timezone: 'Europe/Moscow' } };
+  const now = '2026-12-24T12:00:00+03:00';
+  const [asked, halfway, existing] = await Promise.all([
+    talkToBot(t, { messages: ['Поездка', '/planned'] }),
+    talkToBot(t, { user: { setup: { mode: 'planned', step: 'destination', settings: { base: point } } }, messages: ['Казань'] }),
+    talkToBot(t, { now, weather: warm, user: { scenarios: [trip] }, messages: ['/edit 1'], schedulerTicks: 2 }),
+  ]);
+
+  for (const text of [...asked.texts, ...halfway.texts]) assert.match(text, /временно отключены/);
+  assert.deepEqual([asked.user.setup, halfway.user.setup], [null, null]);
+  assert.match(existing.texts[0], /доживёт до своей даты/);
+  assert.match(existing.texts[1], /^🗺️ Тест → Тест, сб 26 декабря\n[^]*середина пути: \+15 °C, дождь 0%/);
+  assert.equal(existing.sent.length, 2);
 });
 
 const setup = { mode: 'regular', step: 'office', settings: { home: point } };
@@ -53,21 +151,4 @@ test('an unanswered, cancelled or outdated reset deletes nothing', limit, async 
   const { user, texts } = await talkToBot(t, { user: { scenarios: [commute()], setup }, messages: ['/reset', 'Отмена'] });
   assert.deepEqual(user.setup, setup);
   assert.match(texts.at(-1), /Ничего не удалил/);
-});
-
-test('a far trip gets the date of its first forecast instead of an empty one', limit, async (t) => {
-  const configure = (tripDate) => talkToBot(t, {
-    now: '2026-12-24T12:00:00+03:00',
-    messages: ['08:30'],
-    schedulerTicks: 2,
-    user: { setup: { mode: 'planned', step: 'time', settings: { base: point, destination: point, tripDate } } },
-  });
-  const far = await configure('2027-01-01');
-  const near = await configure('2026-12-31');
-
-  assert.equal(far.sent.length, 1);
-  assert.match(far.texts[0], /прогнозы начнут приходить с 2026-12-25/);
-  assert.equal(far.user.scenarios[0].lastSentDate, null);
-  assert.equal(near.sent.length, 2);
-  assert.match(near.texts[1], /Дата поездки: 2026-12-31/);
 });

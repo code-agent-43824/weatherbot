@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { commuteCatchUpMinutes, commuteForecastDate, scenarioSendDecision, tripForecastStart } from '../src/schedule.js';
+import { commuteCatchUpMinutes, nextRideDay, scenarioSendDecision, tripForecastStart } from '../src/schedule.js';
 
 const today = '2026-09-06';
-const commute = (extra = {}) => ({ mode: 'regular', settings: { time: '08:30' }, lastSentDate: null, ...extra });
+const rides = { outTime: '09:00', backTime: '18:00', days: [1, 2, 3, 4, 5, 6, 7] };
+const commute = ({ settings, ...extra } = {}) => ({ mode: 'regular', settings: { time: '08:30', ...rides, ...settings }, lastSentDate: null, ...extra });
 const trip = (extra = {}) => ({ mode: 'planned', settings: { time: '08:30', tripDate: '2026-09-13' }, lastSentDate: null, ...extra });
 
 test('waits until the scheduled minute arrives', () => {
@@ -62,14 +63,27 @@ test('the catch-up window is a single named number', () => {
   assert.equal(scenarioSendDecision(commute(), today, late(commuteCatchUpMinutes + 1)), 'skip');
 });
 
-test('the commute forecast switches to tomorrow at 18:00 local time', () => {
-  const at = (iso, timezone = 'Europe/Moscow') => commuteForecastDate(new Date(iso), timezone);
+const workdays = [1, 2, 3, 4, 5];
+// 2026-12-25 — пятница.
+const rideDayAt = (iso, days = workdays, timezone = 'Europe/Moscow') => nextRideDay({ ...rides, days }, new Date(iso), timezone);
 
-  assert.equal(at('2026-12-31T17:59:00+03:00'), '2026-12-31');
-  assert.equal(at('2026-12-31T18:00:00+03:00'), '2027-01-01');
-  assert.equal(at('2026-12-31T23:59:00+03:00'), '2027-01-01');
-  assert.equal(at('2027-01-01T00:00:00+03:00'), '2027-01-01', 'полночь — это уже новый день');
-  assert.equal(at('2026-12-31T17:00:00+03:00', 'Asia/Vladivostok'), '2027-01-01');
+test('the forecast is about the nearest day with a ride still ahead', () => {
+  assert.deepEqual(rideDayAt('2026-12-25T08:59:00+03:00'), { date: '2026-12-25', outbound: true, nowMinutes: 539 });
+  assert.deepEqual(rideDayAt('2026-12-25T09:00:00+03:00'), { date: '2026-12-25', outbound: false, nowMinutes: 540 });
+  assert.equal(rideDayAt('2026-12-25T17:59:00+03:00').date, '2026-12-25');
+  assert.deepEqual(rideDayAt('2026-12-25T18:00:00+03:00'), { date: '2026-12-28', outbound: true, nowMinutes: 0 });
+  assert.equal(rideDayAt('2026-12-26T10:00:00+03:00').date, '2026-12-28', 'в субботу — о понедельнике');
+  assert.equal(rideDayAt('2026-12-25T18:00:00+03:00', [5]).date, '2027-01-01', 'один день в неделю');
+  assert.equal(rideDayAt('2026-12-27T23:59:00+03:00').date, '2026-12-28');
+  assert.equal(rideDayAt('2026-12-27T17:00:00+03:00', workdays, 'Asia/Vladivostok').outbound, true, 'местное время, а не московское');
+});
+
+test('the schedule is silent when there is no ride to write about', () => {
+  const on = (day, time) => scenarioSendDecision(commute({ settings: { time, days: workdays } }), day, time);
+  const week = (time) => ['2026-12-24', '2026-12-25', '2026-12-26', '2026-12-27', '2026-12-28'].map((day) => on(day, time));
+
+  assert.deepEqual(week('07:30'), ['send', 'send', 'wait', 'wait', 'send'], 'утром — о сегодняшнем дне');
+  assert.deepEqual(week('20:00'), ['send', 'wait', 'wait', 'send', 'send'], 'вечером — о завтрашнем');
 });
 
 test('writes about a trip from seven days before it', () => {

@@ -1,11 +1,6 @@
-import { hhmmInTimezone, isoDateInTimezone, parseDate } from './datetime.js';
+import { addDays, hhmmInTimezone, isCalendarDate, isoDateInTimezone, minutesOfDay, weekdayOf } from './datetime.js';
 
-const dayMs = 86_400_000;
-
-// С этого часа обратная дорога уже началась или закончилась: регулярному маршруту нужен завтрашний день.
-const nextDayFromMinutes = 18 * 60;
-
-// Дальше недели погода для вердикта слишком неточна, а часть источников её и не отдаёт.
+// Дальше недели погода слишком неточна.
 const tripForecastDays = 7;
 
 // Окно догона для регулярного маршрута: прогноз на утреннюю дорогу, присланный
@@ -14,26 +9,35 @@ const tripForecastDays = 7;
 // не ограничен. Обе величины меняются здесь одной строкой.
 export const commuteCatchUpMinutes = 60;
 
-function minutesOfDay(hhmm) {
-  const match = /^(\d{1,2}):([0-5]\d)$/.exec(String(hhmm).trim());
-  if (!match) return null;
-  const hours = Number(match[1]);
-  // Полночь в разных сборках ICU печатается как 00:00 или 24:00.
-  if (hours > 24) return null;
-  return (hours === 24 ? 0 : hours) * 60 + Number(match[2]);
-}
-
-// На какой день прогноз регулярному маршруту, если писать его прямо сейчас.
-export function commuteForecastDate(now, timezone) {
-  const evening = minutesOfDay(hhmmInTimezone(now, timezone)) >= nextDayFromMinutes;
-  return isoDateInTimezone(evening ? new Date(now.getTime() + dayMs) : now, timezone);
+/**
+ * Ближайший день, в который человек едет и ещё не проехал обе дороги.
+ * outbound: false — утренняя поездка уже началась, осталась обратная.
+ */
+export function nextRideDay({ days, outTime, backTime }, now, timezone) {
+  const today = isoDateInTimezone(now, timezone);
+  const nowMinutes = minutesOfDay(hhmmInTimezone(now, timezone));
+  if (days.includes(weekdayOf(today)) && nowMinutes < minutesOfDay(backTime)) {
+    return { date: today, outbound: nowMinutes < minutesOfDay(outTime), nowMinutes };
+  }
+  let date = addDays(today, 1);
+  while (!days.includes(weekdayOf(date))) date = addDays(date, 1);
+  return { date, outbound: true, nowMinutes: 0 };
 }
 
 // С какой даты писать о поездке; null, если даты поездки нет в календаре.
 export function tripForecastStart(tripDate) {
-  const date = parseDate(String(tripDate ?? ''));
-  if (!date) return null;
-  return new Date(Date.parse(`${date}T00:00:00Z`) - tripForecastDays * dayMs).toISOString().slice(0, 10);
+  return isCalendarDate(tripDate) ? addDays(tripDate, -tripForecastDays) : null;
+}
+
+// Есть ли сегодня о чём писать по расписанию. Регулярному маршруту — о сегодняшнем дне, если
+// отправка раньше обратного выезда, иначе о завтрашнем: по одному сообщению на день поездок.
+function hasNewsToday({ mode, settings }, today, scheduled) {
+  if (mode === 'planned') {
+    const start = tripForecastStart(settings.tripDate);
+    return start !== null && today >= start;
+  }
+  const day = scheduled < minutesOfDay(settings.backTime) ? today : addDays(today, 1);
+  return settings.days.includes(weekdayOf(day));
 }
 
 /**
@@ -41,7 +45,7 @@ export function tripForecastStart(tripDate) {
  *
  * 'send' — пора отправлять;
  * 'done' — сегодня уже отправляли;
- * 'wait' — время ещё не пришло либо не задано, до поездки больше недели;
+ * 'wait' — время ещё не пришло либо не задано, писать сегодня не о чем;
  * 'skip' — окно упущено, день закрываем без отправки.
  *
  * Сравнивать текущее время со временем сценария на точное совпадение нельзя:
@@ -53,10 +57,7 @@ export function scenarioSendDecision(scenario, today, nowHhmm) {
   const current = minutesOfDay(nowHhmm);
   if (scheduled === null || current === null) return 'wait';
   if (scenario.lastSentDate === today) return 'done';
-  if (scenario.mode === 'planned') {
-    const start = tripForecastStart(scenario.settings.tripDate);
-    if (!start || today < start) return 'wait';
-  }
+  if (!hasNewsToday(scenario, today, scheduled)) return 'wait';
 
   const minutesLate = current - scheduled;
   if (minutesLate < 0) return 'wait';

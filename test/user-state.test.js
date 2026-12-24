@@ -6,10 +6,11 @@ import { migrateUserState } from '../src/user-state.js';
 const home = { lat: 55, lon: 37, district: 'Дом', city: 'Тест' };
 const office = { lat: 56, lon: 38, district: 'Офис', city: 'Тест' };
 const createdAt = '2026-06-12T10:00:00.000Z';
+const rides = { outTime: '08:00', backTime: '18:00', days: [1, 2, 3, 4, 5] };
 const scenario = (extra = {}) => ({
   id: 1,
   mode: 'regular',
-  settings: { home, office, time: '08:30', timezone: 'Europe/Moscow' },
+  settings: { home, office, time: '08:30', timezone: 'Europe/Moscow', ...rides },
   stopped: false,
   lastSentDate: '2026-12-23',
   createdAt,
@@ -35,7 +36,7 @@ test('returns a scenario without a send time to setup and keeps the addresses', 
   const state = migrated(user({ scenarios: [scenario({ settings: { home, office } })] }));
 
   assert.deepEqual(state.scenarios, []);
-  assert.deepEqual(state.setup, { mode: 'regular', step: 'time', settings: { home, office } });
+  assert.deepEqual(state.setup, { mode: 'regular', step: 'outTime', settings: { home, office } });
   assert.equal(state.nextScenarioId, 2);
 });
 
@@ -44,6 +45,8 @@ test('asks for the first missing step', () => {
 
   assert.equal(stepOf('regular', {}), 'home');
   assert.equal(stepOf('regular', { home }), 'office');
+  assert.equal(stepOf('regular', { home, office, ...rides, days: [] }), 'days');
+  assert.equal(stepOf('regular', { home, office, ...rides }), 'time');
   assert.equal(stepOf('planned', { base: home }), 'tripDate');
   assert.equal(stepOf('planned', { base: home, tripDate: '2027-01-01' }), 'destination');
 });
@@ -85,4 +88,22 @@ test('returns a trip with an impossible date to setup and keeps the rest', () =>
 
   assert.deepEqual(state.scenarios, []);
   assert.deepEqual(state.setup, { mode: 'planned', step: 'tripDate', settings });
+});
+
+test('gives a live scenario of the old format assumed rides instead of sending it to setup', () => {
+  const old = { home, office, time: '07:30', timezone: 'Europe/Moscow' };
+  const state = migrated(user({ scenarios: [scenario({ settings: old }), scenario({ id: 2, stopped: true, settings: { ...old, time: '08:30' } })] }));
+
+  assert.equal(state.setup, null);
+  assert.deepEqual(state.scenarios.map((item) => item.settings), [
+    { ...old, ...rides, ridesAssumed: true },
+    { ...old, time: '08:30', ...rides, outTime: '09:00', ridesAssumed: true },
+  ]);
+  assert.deepEqual(migrated(state), state, 'повторный проход ничего не меняет');
+});
+
+test('answers given by the person are never replaced with assumptions', () => {
+  const own = { ...scenario().settings, outTime: '06:30', days: [6], raincoat: true, minTemp: 10 };
+
+  assert.deepEqual(migrated(user({ scenarios: [scenario({ settings: own })] })).scenarios[0].settings, own);
 });

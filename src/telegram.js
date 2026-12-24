@@ -20,26 +20,26 @@ export function isChatRefusal(error) {
   return error?.status === 400 || error?.status === 403;
 }
 
+const mainRows = [['Прогноз', 'Сценарии'], ['Регулярный', 'Изменить'], ['Сброс', 'Помощь']];
+
+export function choiceKeyboard(rows) {
+  return { keyboard: rows.map((row) => row.map((text) => ({ text }))), resize_keyboard: true };
+}
+
 export function mainKeyboard() {
-  return {
-    keyboard: [
-      [{ text: 'Прогноз' }, { text: 'Сценарии' }],
-      [{ text: 'Регулярный' }, { text: 'Поездка' }],
-      [{ text: 'Сброс' }, { text: 'Помощь' }],
-    ],
-    resize_keyboard: true,
-    is_persistent: true,
-  };
+  return { ...choiceKeyboard(mainRows), is_persistent: true };
+}
+
+// Вопрос настройки: готовые ответы сверху, обычные кнопки остаются под ними.
+export function setupKeyboard(rows = []) {
+  return choiceKeyboard([...rows, ...mainRows]);
 }
 
 export const resetConfirmText = 'Да, удалить всё';
 export const resetCancelText = 'Отмена';
 
 export function resetKeyboard() {
-  return {
-    keyboard: [[{ text: resetConfirmText }, { text: resetCancelText }]],
-    resize_keyboard: true,
-  };
+  return choiceKeyboard([[resetConfirmText, resetCancelText]]);
 }
 
 export async function registerBotCommands() {
@@ -47,7 +47,7 @@ export async function registerBotCommands() {
     commands: [
       { command: 'intro', description: 'Как работает бот' },
       { command: 'regular', description: 'Добавить регулярный маршрут' },
-      { command: 'planned', description: 'Добавить плановую поездку' },
+      { command: 'edit', description: 'Изменить время, дни и пороги' },
       { command: 'scenarios', description: 'Показать сценарии' },
       { command: 'forecast', description: 'Получить прогноз сейчас' },
       { command: 'stop', description: 'Остановить отправки' },

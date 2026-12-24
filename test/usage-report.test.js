@@ -12,8 +12,10 @@ import {
   formatUsageReport,
   logCap,
   scheduledWindowMinutes,
+  setupSteps,
 } from '../scripts/usage-report.mjs';
 import { commuteCatchUpMinutes } from '../src/schedule.js';
+import { setupSteps as botSteps } from '../src/setup-steps.js';
 
 const run = promisify(execFile);
 const script = fileURLToPath(new URL('../scripts/usage-report.mjs', import.meta.url));
@@ -113,10 +115,18 @@ test('counts active scenarios that stopped being marked as sent', () => {
   assert.equal(scenarios.stale, 1);
 });
 
+test('days without rides do not make a scenario stale', () => {
+  const sent = (lastSentDate, days) => commute({ lastSentDate, settings: { ...commute().settings, days } });
+  const stale = (...scenarios) => report(store([user('1', { scenarios, nextScenarioId: 9 })])).scenarios.stale;
+
+  assert.equal(stale(sent('2026-12-16', [1, 2, 3, 4, 5]), sent('2026-12-12', [3])), 0);
+  assert.equal(stale(sent('2026-12-14', [1, 2, 3, 4, 5]), sent('2026-12-10', [3])), 2);
+});
+
 test('constants match the bot they describe', async () => {
   const bot = await readFile(new URL('../src/bot.js', import.meta.url), 'utf8');
   assert.match(bot, new RegExp(`maxForecastLogs = ${logCap};`));
-  assert.match(bot, new RegExp(`maxAddressLogs = ${logCap};`));
+  for (const step of Object.values(botSteps).flat()) assert.ok(Object.hasOwn(setupSteps, step), step);
   assert.ok(scheduledWindowMinutes >= commuteCatchUpMinutes);
 });
 

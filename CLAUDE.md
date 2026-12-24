@@ -16,7 +16,7 @@ npm run check                  # node --check every src/*.js + run the whole tes
 node --test test/non-overlapping-runner.test.js   # run one test file
 node --test --test-name-pattern 'unlocks after'   # run one test by name
 node scripts/usage-report.mjs <store dir>   # anonymous usage summary, read-only (README.md)
-node scripts/verify-forecast.mjs --from 2025-11-01 --to 2026-03-31 --baseline   # verdict vs observations
+node scripts/verify-forecast.mjs --from 2025-11-01 --to 2026-03-31   # verdict vs observations
 ```
 
 `npm run check` is the full gate: there is no linter, no formatter and no build step, and there
@@ -50,8 +50,10 @@ after 3s — the process is meant to stay alive.
    over — silently, and more often the more users there are. A commute may run up to
    `commuteCatchUpMinutes` late, after which the day is closed with a log line rather than a
    breakfast forecast at lunchtime; a planned trip forecasts a future date, so it catches up
-   however late it is, but stays silent until `tripForecastStart`. From 18:00 local time a commute
-   forecast is about tomorrow (`commuteForecastDate`); `lastSentDate` is still the day of sending.
+   however late it is, but stays silent until `tripForecastStart`. A commute is written about once
+   per ride day: a send time before the return departure is about today, a later one about
+   tomorrow, and when nobody rides that day the bot is silent. `/forecast` answers about
+   `nextRideDay` on any day. `lastSentDate` is always the day of sending.
 
    A failed send leaves the day open, so the next tick retries it. The exception is
    `isChatRefusal` (`src/telegram.js`): a blocked bot stays blocked, so that day is closed after
@@ -60,7 +62,11 @@ after 3s — the process is meant to stay alive.
 **Data model.** `store = { users, forecastLogs, addressLogs }`, persisted as one pretty-printed
 JSON file (`DATA_FILE`, default `./data/weatherbot.json`). A user owns N `scenarios`, each
 `{ id, mode: 'regular' | 'planned', settings, stopped, lastSentDate, createdAt }`. `regular`
-scenarios carry `home`/`office` points; `planned` ones carry `base`/`destination`/`tripDate`.
+scenarios carry `home`/`office` points, `outTime`, `backTime`, `days` (1 is Monday) and optional
+personal limits `raincoat` and `minTemp`; `planned` ones carry `base`/`destination`/`tripDate`.
+A key in `settings` is the name of the setup step that fills it. `ridesAssumed` marks hours and
+days filled in by the migration, not by the person; the message says so until `/edit` confirms
+them. An edit in progress lives in `user.edit` and any command drops it.
 
 - `saveStore()` rewrites the whole file. Every mutation needs an `await saveStore()` before the
   confirming `sendMessage` — there is no transaction, no dirty flag and no periodic flush. It
@@ -73,29 +79,29 @@ scenarios carry `home`/`office` points; `planned` ones carry `base`/`destination
 - `migrateUserState(user)` (`src/user-state.js`) is the only schema-migration point. It runs on load, inside
   `userState()`, and at the top of each scheduler pass. Older single-scenario users are folded
   into `scenarios[]` there, so a new field gets its default in that function rather than being
-  assumed present. The store on the server predates several of these fields. It also returns a
-  scenario that lacks an address, a calendar date or a send time to `user.setup`: such a scenario looks
+  assumed present. Fields are only added, so that a rollback can read the same file. The store on the server predates several of these fields. It also returns a
+  scenario that lacks an answer to any step of `setupSteps` to `user.setup`: such a scenario looks
   active but `scenarioSendDecision` answers `wait` forever.
 
 **Forecast pipeline** (`buildForecast`): `routePoints(from, to)` makes three points (origin,
-midpoint, destination) → `collectWeather` queries every configured provider for every point via
-`Promise.allSettled`, so a failing provider becomes `{ source: 'error' }` and is skipped, never
-fatal → `aggregateWindows` slices morning/day/evening hour windows → `aggregateSourceSummaries`
-collapses per-source summaries, drops outliers by a median risk score and derives the
-rain-consensus fields (`rainySourceCount`, `rainMajority`, `severeVotes`, `conflict`) →
-`templateForecast` renders the Russian message → `buildForecastDetails`
-(`src/forecast-details.js`) appends the per-source block → `deliverForecast` sends the text and only then appends it, with the whole `windows`
-object, to `store.forecastLogs`.
+midpoint, destination) → `collectWeather` (`src/weather.js`) asks Open-Meteo for all of them in one
+request and, only if that fails, MET Norway point by point; sources are never mixed → both answers
+become the same hourly map per point → `evaluateDay` (`src/ride.js`) gives each ride a level and
+the day the worst of them → `commuteMessage` (`src/message.js`) renders the Russian text from the
+same numbers → `deliverForecast` sends it and only then appends the entry to `store.forecastLogs`.
 
-Ice outranks rain: `aggregateWindows` sets `window.icy` over **all** source summaries, and both
-recommendations check it before rain completeness. Do not move it into `aggregateSourceSummaries`:
-that function drops a source for its rain data, and the frost signal would go with it. The rank in
-`rainLevel` feeds the risk score, the word comes only from millimetres per hour.
+An hourly row at 09:00 holds the temperature **at** 09:00 but rain, probability and snow for the
+hour **ending** at 09:00. Open-Meteo reports it that way, MET Norway is shifted to match. So a ride
+08:00–09:00 reads rain from the 09:00 row and temperature from both. Shifting this by an hour
+breaks the verdict silently; `test/ride.test.js` and `scripts/verify-forecast.mjs` guard it.
 
-Missing rain data in any window produces an explicit insufficient-data verdict, never a
-favorable ride recommendation. Temperature-only sources are not dry rain votes.
-MET Norway and Tomorrow.io timestamps are converted into the scenario timezone, including
-date rollover, before selecting windows.
+`rideLevels` lists the levels from worst to best. A known danger outranks missing data, and missing
+data in any point outranks a permission: it is never read as dry. MET Norway has no probability, so
+it is judged by millimetres, and its six-hour totals are not used as hourly ones. Rain on the
+parked bike only adds a line about a roof.
+
+A planned trip gets temperature and rain for each point through `tripMessage` and no overall
+verdict; only the ice warning is computed.
 
 All JSON requests go through `src/http.js`: bounded fetch plus JSON-body reading, errors
 without URLs, headers, response bodies or original error causes. Weather keeps its existing
@@ -108,24 +114,12 @@ and its state commit, then performs the final serialized save. systemd must allo
 180 seconds (`TimeoutStopSec=180`). This reduces restart duplicates; it does not provide
 exactly-once delivery across crashes or ambiguous Telegram network failures.
 
-Not every field the aggregate computes reaches the message; the aggregate is also the log
-record. Check `formatWindow`, `templateForecast` and `buildForecastDetails` for what a user
-actually sees.
+### Changing the weather source
 
-### Adding a weather provider
-
-Three coordinated edits tied together by the source string — two in `src/weather.js`,
-one in `src/aggregate.js`:
-
-1. A fetch function returning `{ source: '<Name>', point, data }`, or `null` when its API key is
-   unset — `collectWeather` filters nulls, and that is how optional providers stay optional.
-   Always go through `fetchCachedWeatherJson`, never bare `fetch`.
-2. A `<name>Window(result, date, hours[, timezone])` parser that pushes
-   `{ temp, rainProb, rainMm, code }` rows and returns `summarizeValues(values)`. A provider
-   with no real probability field synthesizes one (see `metNorwayWindow`: ~55 when the symbol
-   says rain, ~15 otherwise) — such a heuristic stays conservative, it feeds a safety verdict.
-3. Register the call in `collectWeather` (`src/weather.js`) and add the
-   `result.source === '<Name>'` branch in `aggregateWindows` (`src/aggregate.js`).
+A source is a function in `src/weather.js` that returns `{ source, timezone, points }` with one
+hourly map per point; always go through `fetchCachedWeatherJson`, never bare `fetch`. A source
+without a probability field is judged by millimetres; do not synthesize a probability for it. A new
+source is a product decision, see below.
 
 Provider evaluation notes — free-plan limits, what was rejected and why — live in
 `docs/weather-providers.md`; the credential setup steps live in `docs/credentials.md`.
@@ -182,20 +176,17 @@ Still in force:
 
 - **Weather facts and safety verdicts are computed by code and deterministic.** Reason: no check
   reliably detects a safety verdict that generated text has reversed.
-- **The regular commute is asymmetric and must stay that way.** Morning and evening are the
-  windows the rider is out on the bike; during the day the bike is parked at the office. So rain
-  in the day window never produces a "don't ride" verdict — it produces "keep it under a roof" —
-  while the morning and evening windows do (`rideNoGoScore` / `parkedRainScore` in
-  `src/aggregate.js`). Reason: this asymmetry is the whole point of the `regular` mode, and
-  collapsing the three windows into one maximum has already shipped once and had to be undone —
-  it told riders to leave the bike at home on days that were dry for both commutes.
-- **The risk score behind the verdict is also what the message text reports.** `formatRainWords`
-  and the recommendations both read `riskScoreForAggregate`. Reason: while the prose sentence ran
-  off `rainMajority` and the verdict off the score, one message could say the rain was unlikely
-  and refuse the ride in the same breath.
-- **OpenWeather One Call 3.0 is supported by code but not to be enabled without a daily billing
-  limit.** Reason: billing overage risk is not acceptable for this project
-  (`docs/credentials.md`, `docs/weather-providers.md`).
+- **The regular commute is asymmetric and must stay that way.** The rider is out during the two
+  rides; between them the bike is parked at the office. So rain in between never produces a "don't
+  ride" verdict — it produces "keep it under a roof" (`roof` in `evaluateDay`). Reason: this
+  asymmetry is the whole point of the `regular` mode, and collapsing the day into one maximum has
+  already shipped once and had to be undone — it told riders to leave the bike at home on days that
+  were dry for both commutes.
+- **The verdict and the numbers in the message come from the same evaluated rides.** Reason: while
+  they were computed apart, one message could say the rain was unlikely and refuse the ride in the
+  same breath.
+- **The raincoat threshold is 20%, not the 30% of the audit.** Reason: the owner chose it, since
+  taking a raincoat in vain is cheaper than getting wet; numbers in `docs/JOURNAL.md`.
 - **Weather responses are cached in memory by URL, and `WEATHER_CACHE_TTL_MS` is capped at
   300000 ms in code.** Reason: repeated manual `/forecast` calls must not burn provider quotas,
   and a longer cache would serve stale forecasts. Do not raise the cap.

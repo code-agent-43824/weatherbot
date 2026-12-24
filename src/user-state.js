@@ -1,17 +1,14 @@
-import { parseDate, parseTime } from './datetime.js';
+import { assumedRides, firstMissingStep } from './setup-steps.js';
 
-const setupSteps = {
-  regular: ['home', 'office', 'time'],
-  planned: ['base', 'tripDate', 'destination', 'time'],
-};
-
-// Дату и время проверяем теми же правилами, что и ввод: раньше бот принимал и 31.02.2027.
-const parsers = { time: parseTime, tripDate: parseDate };
-
-function firstMissingStep({ mode, settings }) {
-  return (setupSteps[mode] || []).find((step) => (
-    parsers[step] ? !parsers[step](String(settings?.[step] ?? '')) : !settings?.[step]
-  )) || null;
+// Старым сценариям, готовым по прежним меркам, часы и дни поездок подставляем сами. До
+// returnUnfinishedToSetup: без них все живые сценарии ушли бы обратно в настройку.
+function fillAssumedRides(user) {
+  for (const scenario of user.scenarios) {
+    if (scenario.mode !== 'regular' || !scenario.settings) continue;
+    const rides = assumedRides(scenario.settings.time);
+    if (firstMissingStep({ mode: 'regular', settings: { ...scenario.settings, ...rides } })) continue;
+    if (firstMissingStep(scenario)) Object.assign(scenario.settings, rides);
+  }
 }
 
 // Незаконченный сценарий числится активным, но не отправится никогда. Возвращаем его
@@ -62,5 +59,6 @@ export function migrateUserState(user) {
   delete user.settings;
   delete user.stopped;
   delete user.lastSentDate;
+  fillAssumedRides(user);
   returnUnfinishedToSetup(user);
 }

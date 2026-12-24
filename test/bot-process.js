@@ -8,7 +8,8 @@ import { join } from 'node:path';
 
 export const point = { lat: 55, lon: 37, district: 'Тест', city: 'Тест' };
 
-export async function talkToBot(t, { user, messages = [], now, schedulerTicks = 0 }) {
+// weather — тело ответа Open-Meteo; без него погоды нет.
+export async function talkToBot(t, { user, store: extra, messages = [], now, weather, schedulerTicks = 0 }) {
   const directory = await mkdtemp(join(tmpdir(), 'weatherbot-dialog-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const dataFile = join(directory, 'store.json');
@@ -16,6 +17,7 @@ export async function talkToBot(t, { user, messages = [], now, schedulerTicks = 
     users: { 1: { tgId: '1', setup: null, introShownAt: '2026-01-01', nextScenarioId: 2, scenarios: [], ...user } },
     forecastLogs: [],
     addressLogs: [],
+    ...extra,
   }));
   const preload = join(directory, 'mock.mjs');
   await writeFile(preload, `
@@ -30,7 +32,7 @@ export async function talkToBot(t, { user, messages = [], now, schedulerTicks = 
     globalThis.setInterval = (run) => { runTick = run; };
     globalThis.fetch = async (url, options) => {
       const ok = (data) => ({ ok: true, status: 200, json: async () => data });
-      if (!url.includes('api.telegram.org')) return ok({ timezone: 'Europe/Moscow' });
+      if (!url.includes('api.telegram.org')) return ok(${JSON.stringify(weather || { timezone: 'Europe/Moscow' })});
       if (url.endsWith('/getUpdates')) {
         const text = messages.shift();
         if (text !== undefined) {
@@ -48,10 +50,7 @@ export async function talkToBot(t, { user, messages = [], now, schedulerTicks = 
   const child = fork(preload, [], {
     execArgv: [],
     silent: true,
-    env: {
-      ...process.env, BOT_TOKEN: 'test-only', DATA_FILE: dataFile,
-      OPENWEATHER_API_KEY: '', WEATHERAPI_KEY: '', TOMORROW_API_KEY: '', METEOSOURCE_API_KEY: '',
-    },
+    env: { ...process.env, BOT_TOKEN: 'test-only', DATA_FILE: dataFile },
   });
   t.after(() => { if (child.exitCode === null) child.kill('SIGKILL'); });
   let stderr = '';

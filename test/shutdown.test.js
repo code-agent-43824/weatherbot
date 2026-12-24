@@ -12,7 +12,7 @@ test('SIGTERM during initial forecast send waits for lastSentDate to be saved', 
   const point = { lat: 55, lon: 37, district: 'Тест', city: 'Тест' };
   await writeFile(dataFile, JSON.stringify({ users: { '1': {
     tgId: '1', scenarios: [], nextScenarioId: 1, introShownAt: '2026-01-01',
-    setup: { mode: 'regular', step: 'time', settings: { home: point, office: point } },
+    setup: { mode: 'regular', step: 'time', settings: { home: point, office: point, outTime: '08:00', backTime: '18:00', days: [1, 2, 3, 4, 5] } },
   } }, forecastLogs: [], addressLogs: [] }));
   const preload = join(directory, 'mock.mjs');
   await writeFile(preload, `
@@ -28,7 +28,7 @@ test('SIGTERM during initial forecast send waits for lastSentDate to be saved', 
           return new Promise((resolve, reject) => options.signal.addEventListener('abort', () => reject(new Error('aborted'))));
         }
         const payload = JSON.parse(options.body);
-        if (url.endsWith('/sendMessage') && payload.text.includes('Итог:')) {
+        if (url.endsWith('/sendMessage') && payload.text.includes('обратно 18:00:')) {
           process.send('sending');
           await new Promise((resolve) => setTimeout(resolve, 150));
         }
@@ -40,8 +40,7 @@ test('SIGTERM during initial forecast send waits for lastSentDate to be saved', 
   `);
   const child = fork(preload, [], {
     execArgv: [], silent: true,
-    env: { ...process.env, BOT_TOKEN: 'test-only', DATA_FILE: dataFile,
-      OPENWEATHER_API_KEY: '', WEATHERAPI_KEY: '', TOMORROW_API_KEY: '', METEOSOURCE_API_KEY: '' },
+    env: { ...process.env, BOT_TOKEN: 'test-only', DATA_FILE: dataFile },
   });
   t.after(() => { if (child.exitCode === null) child.kill('SIGKILL'); });
   let stderr = '';

@@ -64,10 +64,7 @@ async function runScheduler(t, sendStatus) {
   const child = fork(preload, [], {
     execArgv: [],
     silent: true,
-    env: {
-      ...process.env, BOT_TOKEN: 'test-only', DATA_FILE: dataFile,
-      OPENWEATHER_API_KEY: '', WEATHERAPI_KEY: '', TOMORROW_API_KEY: '', METEOSOURCE_API_KEY: '',
-    },
+    env: { ...process.env, BOT_TOKEN: 'test-only', DATA_FILE: dataFile },
   });
   t.after(() => { if (child.exitCode === null) child.kill('SIGKILL'); });
   let stderr = '';
@@ -110,7 +107,7 @@ test('a delivered forecast is sent once and logged once', { timeout: 20_000 }, a
   assert.equal(attempts, 1);
   assert.match(scenario.lastSentDate, /^\d{4}-\d{2}-\d{2}$/);
   assert.equal(store.forecastLogs.length, 1);
-  assert.match(store.forecastLogs[0].message, /Итог:/);
+  assert.match(store.forecastLogs[0].message, /Тест → Тест/);
 });
 
 test('the store becomes readable by its owner only', { timeout: 20_000 }, async (t) => {
