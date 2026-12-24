@@ -127,7 +127,14 @@ export function aggregateWindows(weather, date, timezone) {
       if (result.source === 'Meteosource') summary = meteosourceWindow(result, date, window.hours);
       if (summary) summaries.push({ source: result.source, ...summary });
     }
-    sourceResults[key] = { label: window.label, summaries, aggregate: aggregateSourceSummaries(summaries) };
+    sourceResults[key] = {
+      label: window.label,
+      summaries,
+      aggregate: aggregateSourceSummaries(summaries),
+      // По всем источникам, а не внутри агрегата: там источник отбрасывают из-за дождя,
+      // и вместе с ним пропал бы сигнал о морозе.
+      icy: summaries.some((summary) => summary.icy),
+    };
   }
   return sourceResults;
 }
@@ -196,7 +203,19 @@ export function formatRainWords(agg) {
   return `${agg.rainySourceCount} из ${agg.sourceCount} источников обещают дождь: ${strength}. ${risk}`;
 }
 
+function formatIcyWindow(window) {
+  const mins = window.summaries.map((s) => s.tempMin).filter(Number.isFinite);
+  const maxes = window.summaries.map((s) => s.tempMax).filter(Number.isFinite);
+  const temp = formatTempRange({
+    tempMin: mins.length ? Math.min(...mins) : null,
+    tempMax: maxes.length ? Math.max(...maxes) : null,
+  });
+  const rain = window.aggregate ? formatRainWords(window.aggregate) : 'данных о дожде нет';
+  return `${window.label}: ${temp}, возможен гололёд, ${rain}`;
+}
+
 export function formatWindow(window) {
+  if (window.icy) return formatIcyWindow(window);
   const agg = window.aggregate;
   if (!agg) return `${window.label}: данных пока нет`;
   const outlierNote = agg.excludedOutliers ? ', один выброс отброшен' : '';
@@ -212,9 +231,12 @@ function hasCompleteRainData(windows) {
   });
 }
 
+const icyVerdict = 'Итог: на мото лучше не ехать: холодно, возможен гололёд.';
 const insufficientDataVerdict = 'Итог: данных о погоде недостаточно, оценить пригодность поездки пока нельзя.';
 
+// Лёд проверяем до полноты данных о дожде: мороз известен и без них.
 export function buildMotoRecommendation(windows) {
+  if (windows.morning?.icy || windows.evening?.icy) return icyVerdict;
   if (!hasCompleteRainData(windows)) return insufficientDataVerdict;
   const morningScore = calculateRiskScore(windows.morning);
   const dayScore = calculateRiskScore(windows.day);
@@ -233,6 +255,7 @@ export function buildMotoRecommendation(windows) {
 }
 
 export function buildTripRecommendation(windows) {
+  if (Object.values(windows).some((window) => window?.icy)) return icyVerdict;
   if (!hasCompleteRainData(windows)) return insufficientDataVerdict;
   const scores = Object.values(windows).map(calculateRiskScore);
   const maxScore = Math.max(...scores);

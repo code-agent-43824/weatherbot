@@ -168,7 +168,12 @@ export async function collectWeather(points) {
   return results;
 }
 
-function summarizeValues(values) {
+// При такой температуре и ниже считаем, что на дороге возможен лёд.
+const iceTempC = 3;
+// Коды WMO: ледяная морось и дождь, снег, снежные зёрна и заряды.
+const icyOpenMeteoCodes = new Set([56, 57, 66, 67, 71, 73, 75, 77, 85, 86]);
+
+function summarizeValues(values, isIcyCode = () => false) {
   if (!values.length) return null;
   const temps = values.map((v) => v.temp == null ? NaN : Number(v.temp)).filter(Number.isFinite);
   const probs = values.map((v) => v.rainProb == null ? NaN : Number(v.rainProb)).filter(Number.isFinite);
@@ -179,6 +184,8 @@ function summarizeValues(values) {
     rainProb: probs.length ? Math.round(Math.max(...probs)) : null,
     rainMm: rain.length ? Number(Math.max(...rain).toFixed(1)) : null,
     severe: (probs.length && Math.max(...probs) >= 70) || (rain.length && Math.max(...rain) >= 2),
+    // По температуре до округления: +3,4 °C — ещё не порог.
+    icy: temps.some((temp) => temp <= iceTempC) || values.some((v) => isIcyCode(v.code)),
   };
 }
 
@@ -196,7 +203,7 @@ export function openMeteoWindow(result, date, hours) {
       code: hourly.weather_code?.[i],
     });
   }
-  return summarizeValues(values);
+  return summarizeValues(values, (code) => icyOpenMeteoCodes.has(code));
 }
 
 export function metNorwayWindow(result, date, hours, timezone = 'UTC') {
@@ -216,7 +223,7 @@ export function metNorwayWindow(result, date, hours, timezone = 'UTC') {
       code: symbol,
     });
   }
-  return summarizeValues(values);
+  return summarizeValues(values, (code) => /snow|sleet/.test(code));
 }
 
 export function sevenTimerWindow(result, date, hours, timezone) {
