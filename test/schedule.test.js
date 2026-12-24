@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { commuteCatchUpMinutes, scenarioSendDecision } from '../src/schedule.js';
+import { commuteCatchUpMinutes, commuteForecastDate, scenarioSendDecision } from '../src/schedule.js';
 
 const today = '2026-09-06';
 const commute = (extra = {}) => ({ mode: 'regular', settings: { time: '08:30' }, lastSentDate: null, ...extra });
@@ -60,4 +60,14 @@ test('the catch-up window is a single named number', () => {
 
   assert.equal(scenarioSendDecision(commute(), today, late(commuteCatchUpMinutes)), 'send');
   assert.equal(scenarioSendDecision(commute(), today, late(commuteCatchUpMinutes + 1)), 'skip');
+});
+
+test('the commute forecast switches to tomorrow at 18:00 local time', () => {
+  const at = (iso, timezone = 'Europe/Moscow') => commuteForecastDate(new Date(iso), timezone);
+
+  assert.equal(at('2026-12-31T17:59:00+03:00'), '2026-12-31');
+  assert.equal(at('2026-12-31T18:00:00+03:00'), '2027-01-01');
+  assert.equal(at('2026-12-31T23:59:00+03:00'), '2027-01-01');
+  assert.equal(at('2027-01-01T00:00:00+03:00'), '2027-01-01', 'полночь — это уже новый день');
+  assert.equal(at('2026-12-31T17:00:00+03:00', 'Asia/Vladivostok'), '2027-01-01');
 });

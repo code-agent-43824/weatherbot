@@ -1,3 +1,10 @@
+import { hhmmInTimezone, isoDateInTimezone } from './datetime.js';
+
+const dayMs = 86_400_000;
+
+// С этого часа обратная дорога уже началась или закончилась: регулярному маршруту нужен завтрашний день.
+const nextDayFromMinutes = 18 * 60;
+
 // Окно догона для регулярного маршрута: прогноз на утреннюю дорогу, присланный
 // в обед, уже бесполезен — день закрываем без отправки. У плановой поездки прогноз
 // про будущую дату, опоздание на несколько часов его не портит, поэтому догон
@@ -11,6 +18,12 @@ function minutesOfDay(hhmm) {
   // Полночь в разных сборках ICU печатается как 00:00 или 24:00.
   if (hours > 24) return null;
   return (hours === 24 ? 0 : hours) * 60 + Number(match[2]);
+}
+
+// На какой день прогноз регулярному маршруту, если писать его прямо сейчас.
+export function commuteForecastDate(now, timezone) {
+  const evening = minutesOfDay(hhmmInTimezone(now, timezone)) >= nextDayFromMinutes;
+  return isoDateInTimezone(evening ? new Date(now.getTime() + dayMs) : now, timezone);
 }
 
 /**

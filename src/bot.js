@@ -5,7 +5,7 @@ import { createNonOverlappingRunner } from './non-overlapping-runner.js';
 import { buildForecastDetails } from './forecast-details.js';
 import { callTelegram, isChatRefusal, sendMessage, registerBotCommands } from './telegram.js';
 import { requireBotToken } from './config.js';
-import { scenarioSendDecision } from './schedule.js';
+import { commuteForecastDate, scenarioSendDecision } from './schedule.js';
 import { migrateUserState } from './user-state.js';
 import { geocodeRussia } from './geocode.js';
 import { collectWeather, openMeteo } from './weather.js';
@@ -221,7 +221,7 @@ async function buildForecast(user, scenario, targetDate) {
   const weather = await collectWeather(points);
   const timezone = weather.find((item) => item.source === 'Open-Meteo')?.timezone || scenario.settings.timezone || 'UTC';
   scenario.settings.timezone = timezone;
-  const date = targetDate || dayOffsetDate(0, timezone);
+  const date = targetDate || commuteForecastDate(new Date(), timezone);
   const windows = aggregateWindows(weather, date, timezone);
   const draftText = templateForecast(scenario, date, windows);
   const polishedText = await polishForecastWithLlm(draftText);
