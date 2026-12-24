@@ -4,17 +4,58 @@
 
 Выкатывает Watson после слова владельца: один деплой текущего `main` по процедуре «Deployment»
 в `CLAUDE.md`. Прежнее поручение на `aa9bde8` он заменяет. Если `aa9bde8` уже развёрнут (на
-сервере есть каталог `weatherbot.rollback-aa9bde8-*`), шаги те же, только пункт 1 не нужен,
-а в пункте 3 сценариев уже не убавится.
+сервере есть каталог `weatherbot.rollback-aa9bde8-*`), шаги те же, только
+пункт 2 не нужен.
 
-1. До деплоя узнать причину отказов: коды `status:` у `scheduled forecast failed` в журнале
-   сервиса. Исправление рассчитано на 400 и 403; другой код — остановиться и сообщить.
-2. Хосту Watson не хватает памяти на `npm run check`: локальный прогон заменяет проверка
-   в облачной сессии, прогон в staged-каталоге на сервере обязателен.
-3. После запуска проверить: `weatherbot.json` получил 0600, число пользователей не
-   изменилось, незаконченный сценарий перешёл в настройку. Туда же уйдёт поездка
-   с датой, которой нет в календаре.
-4. Файл окружения не менять: `OPENROUTER_*` бот больше не читает, лишние переменные не мешают.
+Не начинать между 05:45 и 10:30 по Москве: уходят утренние прогнозы. Файл окружения не менять:
+`OPENROUTER_*` бот больше не читает, лишние переменные не мешают. В отчёте не должно быть
+ключей, адресов и Telegram ID. Пошло не по описанию — остановиться и написать владельцу.
+
+1. Состояние сервера. Продолжать, только если сервис active, а в available не меньше 250 МиБ:
+
+   ```bash
+   ssh "$deploy_host" 'free -m; systemctl is-active weatherbot.service; ls -d /home/opc/apps/weatherbot*; systemctl show weatherbot.service -p EnvironmentFiles -p FragmentPath -p DropInPaths -p User -p WorkingDirectory -p ExecStart -p Restart -p TimeoutStopUSec'
+   ```
+
+2. Причина отказов Telegram. Исправление рассчитано на 400 и 403; других кодов или отказов
+   без кода больше нескольких штук — остановиться:
+
+   ```bash
+   ssh "$deploy_host" 'sudo -n journalctl -u weatherbot.service --since "3 days ago" --no-pager | grep -oE "status: [0-9]+|scheduled forecast failed" | sort | uniq -c'
+   ```
+
+3. Деплой. Локальный `npm run check` пропустить: хосту Watson не хватает памяти, его заменяет
+   прогон в облачной сессии, 121 из 121. Прогон в staged-каталоге на сервере обязателен.
+   Команде `ssh` дать не меньше 10 минут: сервис останавливается до трёх.
+4. Сразу после запуска. Ожидается: mode 600, users не меньше, чем в свежем снимке, without
+   time — 0. Сценариев может стать на один-два меньше: незаконченный и поездка с датой не
+   из календаря уходят в настройку. Пропало больше или убавилось users — не откатывать, написать:
+
+   ```bash
+   ssh "$deploy_host" 'sudo -n "$(command -v node)" --max-old-space-size=128 -' <<'EOF'
+   const fs = require('fs');
+   const dir = '/var/lib/weatherbot/';
+   const snapshots = fs.readdirSync(dir).filter((n) => n.startsWith('weatherbot.json.predeploy-'));
+   const stamp = (n) => n.split('-').at(-1);
+   const latest = snapshots.sort((a, b) => stamp(a).localeCompare(stamp(b))).at(-1);
+   for (const n of ['weatherbot.json', latest]) {
+     const users = Object.values(JSON.parse(fs.readFileSync(dir + n, 'utf8')).users);
+     const scenarios = users.flatMap((u) => u.scenarios || []);
+     console.log(n, 'mode', (fs.statSync(dir + n).mode & 0o777).toString(8), 'users', users.length,
+       'scenarios', scenarios.length, 'without time', scenarios.filter((s) => !s.settings.time).length,
+       'in setup', users.filter((u) => u.setup).length);
+   }
+   EOF
+   ```
+
+5. На следующее утро, после 10:30 по Москве:
+
+   ```bash
+   ssh "$deploy_host" 'systemctl is-active weatherbot.service; sudo -n journalctl -u weatherbot.service --since today --no-pager | grep -oE "status: [0-9]+|scheduled forecast failed|scheduled window missed|Weather provider [A-Za-z0-9. ]+ failed" | sort | uniq -c'
+   ```
+
+Владельцу прислать выводы целиком, имена rollback-каталога и нового снимка. Документы и
+коммиты не нужны.
 
 Снимки `/var/lib/weatherbot/weatherbot.json.predeploy-*` не удалять: в них ранняя история.
 
