@@ -7,6 +7,8 @@ import test from 'node:test';
 
 const point = { lat: 55, lon: 37, district: 'Тест', city: 'Тест' };
 const ticks = 8;
+// О поездке пишем за неделю и ближе, поэтому она завтра.
+const tripDate = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
 
 // Поднимает настоящий bot.js с частым планировщиком и подменённой сетью. Время отправки
 // 00:00 у поездки уже наступило в любой момент суток, поэтому тест не зависит от часов.
@@ -27,7 +29,7 @@ async function runScheduler(t, sendStatus) {
           stopped: false,
           lastSentDate: null,
           createdAt: '2026-01-01T00:00:00.000Z',
-          settings: { base: point, destination: point, tripDate: '2999-01-01', time: '00:00', timezone: 'Europe/Moscow' },
+          settings: { base: point, destination: point, tripDate, time: '00:00', timezone: 'Europe/Moscow' },
         }],
       },
     },

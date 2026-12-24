@@ -54,3 +54,20 @@ test('an unanswered, cancelled or outdated reset deletes nothing', limit, async 
   assert.deepEqual(user.setup, setup);
   assert.match(texts.at(-1), /Ничего не удалил/);
 });
+
+test('a far trip gets the date of its first forecast instead of an empty one', limit, async (t) => {
+  const configure = (tripDate) => talkToBot(t, {
+    now: '2026-12-24T12:00:00+03:00',
+    messages: ['08:30'],
+    schedulerTicks: 2,
+    user: { setup: { mode: 'planned', step: 'time', settings: { base: point, destination: point, tripDate } } },
+  });
+  const far = await configure('2027-01-01');
+  const near = await configure('2026-12-31');
+
+  assert.equal(far.sent.length, 1);
+  assert.match(far.texts[0], /прогнозы начнут приходить с 2026-12-25/);
+  assert.equal(far.user.scenarios[0].lastSentDate, null);
+  assert.equal(near.sent.length, 2);
+  assert.match(near.texts[1], /Дата поездки: 2026-12-31/);
+});

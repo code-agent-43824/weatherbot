@@ -214,12 +214,15 @@ export function metNorwayWindow(result, date, hours, timezone = 'UTC') {
     const hour = Number(hhmmInTimezone(time, timezone).slice(0, 2));
     if (!hours.includes(hour)) continue;
     const instant = row.data?.instant?.details || {};
-    const nextHour = row.data?.next_1_hours || row.data?.next_6_hours || {};
-    const symbol = nextHour.summary?.symbol_code || '';
+    // Дальше примерно двух суток часа нет, есть только сумма за шесть. За час её не выдаём:
+    // ночной дождь попал бы в вечер.
+    const nextHour = row.data?.next_1_hours;
+    const symbol = nextHour?.summary?.symbol_code || '';
+    const probability = symbol.includes('rain') || symbol.includes('thunder') ? 55 : 15;
     values.push({
       temp: instant.air_temperature,
-      rainProb: symbol.includes('rain') || symbol.includes('thunder') ? 55 : 15,
-      rainMm: nextHour.details?.precipitation_amount || 0,
+      rainProb: nextHour ? probability : null,
+      rainMm: nextHour ? nextHour.details?.precipitation_amount || 0 : null,
       code: symbol,
     });
   }

@@ -62,6 +62,17 @@ for (const [name, parse, fixture] of [
   });
 }
 
+test('MET Norway: a six-hour total is never taken for an hour, the temperature stays', () => {
+  const row = metRow('2026-11-10T05:00:00Z');
+  row.data.next_6_hours = { summary: { symbol_code: 'heavyrain' }, details: { precipitation_amount: 12 } };
+  const windowOf = () => metNorwayWindow({ data: { properties: { timeseries: [row] } } }, '2026-11-10', [8], 'Europe/Moscow');
+
+  assert.equal(windowOf().rainMm, 1);
+  delete row.data.next_1_hours;
+  const { rainProb, rainMm, tempMin, icy } = windowOf();
+  assert.deepEqual({ rainProb, rainMm, tempMin, icy }, { rainProb: null, rainMm: null, tempMin: 10, icy: false });
+});
+
 const draft = [
   '🏍️ Сценарий #1: регулярный', '📍 А → Б', '📅 Дата: 2026-11-10',
   '🌦️ По нескольким источникам.', '🌅 утро: +10°C, дождь',

@@ -1,9 +1,12 @@
-import { hhmmInTimezone, isoDateInTimezone } from './datetime.js';
+import { hhmmInTimezone, isoDateInTimezone, parseDate } from './datetime.js';
 
 const dayMs = 86_400_000;
 
 // С этого часа обратная дорога уже началась или закончилась: регулярному маршруту нужен завтрашний день.
 const nextDayFromMinutes = 18 * 60;
+
+// Дальше недели погода для вердикта слишком неточна, а часть источников её и не отдаёт.
+const tripForecastDays = 7;
 
 // Окно догона для регулярного маршрута: прогноз на утреннюю дорогу, присланный
 // в обед, уже бесполезен — день закрываем без отправки. У плановой поездки прогноз
@@ -26,12 +29,19 @@ export function commuteForecastDate(now, timezone) {
   return isoDateInTimezone(evening ? new Date(now.getTime() + dayMs) : now, timezone);
 }
 
+// С какой даты писать о поездке; null, если даты поездки нет в календаре.
+export function tripForecastStart(tripDate) {
+  const date = parseDate(String(tripDate ?? ''));
+  if (!date) return null;
+  return new Date(Date.parse(`${date}T00:00:00Z`) - tripForecastDays * dayMs).toISOString().slice(0, 10);
+}
+
 /**
  * Что делать со сценарием прямо сейчас:
  *
  * 'send' — пора отправлять;
  * 'done' — сегодня уже отправляли;
- * 'wait' — время ещё не пришло либо время не задано;
+ * 'wait' — время ещё не пришло либо не задано, до поездки больше недели;
  * 'skip' — окно упущено, день закрываем без отправки.
  *
  * Сравнивать текущее время со временем сценария на точное совпадение нельзя:
@@ -43,6 +53,10 @@ export function scenarioSendDecision(scenario, today, nowHhmm) {
   const current = minutesOfDay(nowHhmm);
   if (scheduled === null || current === null) return 'wait';
   if (scenario.lastSentDate === today) return 'done';
+  if (scenario.mode === 'planned') {
+    const start = tripForecastStart(scenario.settings.tripDate);
+    if (!start || today < start) return 'wait';
+  }
 
   const minutesLate = current - scheduled;
   if (minutesLate < 0) return 'wait';

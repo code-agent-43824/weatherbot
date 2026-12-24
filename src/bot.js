@@ -13,7 +13,7 @@ import {
   sendMessage,
 } from './telegram.js';
 import { requireBotToken } from './config.js';
-import { commuteForecastDate, scenarioSendDecision } from './schedule.js';
+import { commuteForecastDate, scenarioSendDecision, tripForecastStart } from './schedule.js';
 import { migrateUserState } from './user-state.js';
 import { geocodeRussia } from './geocode.js';
 import { collectWeather, openMeteo } from './weather.js';
@@ -458,7 +458,13 @@ async function handleSetup(chatId, user, text) {
     settings.timezone = weather.timezone || 'UTC';
     const scenario = finishScenarioSetup(user);
     await saveStore();
-    await sendMessage(chatId, `Готово. Сценарий ${scenario.id}, отправка в ${time} (${settings.timezone}). Сейчас пришлю прогноз.`);
+    const ready = `Готово. Сценарий ${scenario.id}, отправка в ${time} (${settings.timezone}).`;
+    const start = scenario.mode === 'planned' ? tripForecastStart(settings.tripDate) : null;
+    if (start && isoDateInTimezone(new Date(), settings.timezone) < start) {
+      await sendMessage(chatId, `${ready} До поездки больше недели, прогнозы начнут приходить с ${start}.`);
+      return true;
+    }
+    await sendMessage(chatId, `${ready} Сейчас пришлю прогноз.`);
     try {
       await deliverForecast(chatId, user, scenario);
       scenario.lastSentDate = isoDateInTimezone(new Date(), scenario.settings.timezone || 'UTC');

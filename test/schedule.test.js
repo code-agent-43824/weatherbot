@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { commuteCatchUpMinutes, commuteForecastDate, scenarioSendDecision } from '../src/schedule.js';
+import { commuteCatchUpMinutes, commuteForecastDate, scenarioSendDecision, tripForecastStart } from '../src/schedule.js';
 
 const today = '2026-09-06';
 const commute = (extra = {}) => ({ mode: 'regular', settings: { time: '08:30' }, lastSentDate: null, ...extra });
-const trip = (extra = {}) => ({ mode: 'planned', settings: { time: '08:30', tripDate: '2026-09-20' }, lastSentDate: null, ...extra });
+const trip = (extra = {}) => ({ mode: 'planned', settings: { time: '08:30', tripDate: '2026-09-13' }, lastSentDate: null, ...extra });
 
 test('waits until the scheduled minute arrives', () => {
   assert.equal(scenarioSendDecision(commute(), today, '08:29'), 'wait');
@@ -70,4 +70,14 @@ test('the commute forecast switches to tomorrow at 18:00 local time', () => {
   assert.equal(at('2026-12-31T23:59:00+03:00'), '2027-01-01');
   assert.equal(at('2027-01-01T00:00:00+03:00'), '2027-01-01', 'полночь — это уже новый день');
   assert.equal(at('2026-12-31T17:00:00+03:00', 'Asia/Vladivostok'), '2027-01-01');
+});
+
+test('writes about a trip from seven days before it', () => {
+  const on = (day, tripDate) => scenarioSendDecision(trip({ settings: { time: '08:30', tripDate } }), day, '08:30');
+
+  assert.equal(tripForecastStart('2027-01-03'), '2026-12-27');
+  assert.equal(on('2026-12-26', '2027-01-03'), 'wait');
+  assert.equal(on('2026-12-27', '2027-01-03'), 'send');
+  assert.equal(on('2027-01-03', '2027-01-03'), 'send');
+  assert.equal(on('2026-12-27', '2027-02-31'), 'wait', 'невозможная дата не роняет обход');
 });
