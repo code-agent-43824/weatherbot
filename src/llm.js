@@ -1,7 +1,8 @@
 import { fetchJsonWithTimeout } from './http.js';
 const openRouterApiKey = process.env.OPENROUTER_API_KEY || '';
-// Дефолт держим тем же, что и в .env.example: бесплатный вариант, без счёта.
-const openRouterModel = process.env.OPENROUTER_MODEL || 'openai/gpt-oss-120b:free';
+// Дефолт держим тем же, что и в .env.example: бесплатный вариант, без счёта. Модель должна
+// отвечать без рассуждений: они съедают max_tokens, и текст обрывается.
+const openRouterModel = process.env.OPENROUTER_MODEL || 'google/gemma-4-31b-it:free';
 
 const systemPrompt = [
   'Ты редактор короткого Telegram-прогноза для мотоциклиста.',
@@ -46,7 +47,10 @@ export async function polishForecastWithLlm(draft) {
       }),
     }, 15_000);
     const text = String(data.choices?.[0]?.message?.content || '').trim();
-    return validatePolished(text, draft) ? text : draft;
+    if (validatePolished(text, draft)) return text;
+    // Без этой строки неподходящая модель неотличима от работающей: уходит исходный текст.
+    console.error('OpenRouter edit rejected');
+    return draft;
   } catch (error) {
     console.error('OpenRouter failed:', error.message);
     return draft;

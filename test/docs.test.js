@@ -29,6 +29,12 @@ test('.env.example lists exactly the variables the code reads', async () => {
   assert.deepEqual((await exampleVariables()).sort(), [...used].sort());
 });
 
+test('.env.example names the same default model as the code', async () => {
+  const [, model] = (await read('.env.example')).match(/^OPENROUTER_MODEL=(.+)$/m);
+
+  assert.ok((await read('src/llm.js')).includes(`process.env.OPENROUTER_MODEL || '${model}'`), model);
+});
+
 test('credentials.md offers only variables the code reads', async () => {
   const known = await exampleVariables();
   const named = [...(await read('docs/credentials.md')).matchAll(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g)].map((match) => match[0]);
