@@ -162,7 +162,8 @@ entry proves a forecast was built, not delivered; the report collapses such seri
 Deliberate, with reasons; not to be reopened on an agent's initiative (§8).
 
 The owner replaced six decisions on 2026-12-24 after an audit against airport observations; the
-full text is `docs/decisions/2026-12-24-verdict-audit.md`. They land stage by stage, `docs/PLAN.md`
+full text is `docs/decisions/2026-12-24-verdict-audit.md`; its closing addendum holds his later
+answers and wins over the text above it. They land stage by stage, `docs/PLAN.md`
 says which stage is open, and new code never goes against them:
 
 - **No language model in the bot.** Reason: the validator allowed it one cosmetic edit.
