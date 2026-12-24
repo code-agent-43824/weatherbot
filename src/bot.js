@@ -3,7 +3,7 @@ import { dirname } from 'node:path';
 import { createTaskTracker } from './task-tracker.js';
 import { createNonOverlappingRunner } from './non-overlapping-runner.js';
 import { buildForecastDetails } from './forecast-details.js';
-import { callTelegram, sendMessage, registerBotCommands } from './telegram.js';
+import { callTelegram, isChatRefusal, sendMessage, registerBotCommands } from './telegram.js';
 import { requireBotToken } from './config.js';
 import { scenarioSendDecision } from './schedule.js';
 import { geocodeRussia } from './geocode.js';
@@ -230,7 +230,18 @@ function routePoints(from, to) {
   ];
 }
 
-async function buildForecast(user, scenario, targetDate = null) {
+// Прогноз попадает в forecastLogs только после отправки: лог с потолком хранит историю
+// доставленного, а не попыток. Сохраняет вызывающий, вместе со своей отметкой.
+async function deliverForecast(chatId, user, scenario) {
+  const entry = await buildForecast(user, scenario, scenario.mode === 'planned' ? scenario.settings.tripDate : null);
+  await sendMessage(chatId, entry.message);
+  store.forecastLogs.push(entry);
+  if (store.forecastLogs.length > maxForecastLogs) {
+    store.forecastLogs = store.forecastLogs.slice(-maxForecastLogs);
+  }
+}
+
+async function buildForecast(user, scenario, targetDate) {
   const regular = scenario.mode === 'regular';
   const from = regular ? scenario.settings.home : scenario.settings.base;
   const to = regular ? scenario.settings.office : scenario.settings.destination;
@@ -246,7 +257,7 @@ async function buildForecast(user, scenario, targetDate = null) {
   const details = buildForecastDetails(windows, { longRange });
   const finalText = details ? `${polishedText}\n${details}` : polishedText;
 
-  store.forecastLogs.push({
+  return {
     tgId: user.tgId,
     scenarioId: scenario.id,
     mode: scenario.mode,
@@ -257,12 +268,7 @@ async function buildForecast(user, scenario, targetDate = null) {
     createdAt: new Date().toISOString(),
     windows,
     message: finalText,
-  });
-  if (store.forecastLogs.length > maxForecastLogs) {
-    store.forecastLogs = store.forecastLogs.slice(-maxForecastLogs);
-  }
-  await saveStore();
-  return finalText;
+  };
 }
 
 async function handleCommand(chatId, user, text) {
@@ -360,8 +366,8 @@ async function handleCommand(chatId, user, text) {
     if (scenarios.length > 1) await sendMessage(chatId, `Сейчас пришлю ${scenarios.length} прогноз(а) по активным сценариям.`);
     for (const scenario of scenarios) {
       if (shuttingDown) break;
-      const date = scenario.mode === 'planned' ? scenario.settings.tripDate : null;
-      await sendMessage(chatId, await buildForecast(user, scenario, date));
+      await deliverForecast(chatId, user, scenario);
+      await saveStore();
     }
     return true;
   }
@@ -454,7 +460,7 @@ async function handleSetup(chatId, user, text) {
     await saveStore();
     await sendMessage(chatId, `Готово. Сценарий ${scenario.id}, отправка в ${time} (${settings.timezone}). Сейчас пришлю прогноз.`);
     try {
-      await sendMessage(chatId, await buildForecast(user, scenario, scenario.mode === 'planned' ? scenario.settings.tripDate : null));
+      await deliverForecast(chatId, user, scenario);
       scenario.lastSentDate = isoDateInTimezone(new Date(), scenario.settings.timezone || 'UTC');
       await saveStore();
     } catch (error) {
@@ -539,12 +545,15 @@ async function sendScheduledForecasts() {
         continue;
       }
       try {
-        const date = scenario.mode === 'planned' ? scenario.settings.tripDate : null;
-        await sendMessage(user.tgId, await buildForecast(user, scenario, date));
+        await deliverForecast(user.tgId, user, scenario);
         scenario.lastSentDate = today;
         await saveStore();
       } catch (error) {
         console.error('scheduled forecast failed:', user.tgId, scenario.id, error);
+        if (isChatRefusal(error)) {
+          scenario.lastSentDate = today;
+          await saveStore();
+        }
       }
     }
   }

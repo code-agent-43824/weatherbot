@@ -14,7 +14,7 @@ import { pathToFileURL } from 'node:url';
 const storeName = 'weatherbot.json';
 export const logCap = 500; // maxForecastLogs и maxAddressLogs в src/bot.js
 const minute = 60_000;
-// Неудачная отправка повторяется на каждом тике планировщика, и каждый повтор — запись.
+// До релиза после 65583a6 неудачная отправка писала запись на каждом тике планировщика.
 const retryGapMs = 3 * minute;
 const failedSeriesLength = 3;
 // Окно догона в src/schedule.js плюс время на сбор погоды.
@@ -324,7 +324,7 @@ export function formatUsageReport(report) {
     '  час отправки активных:',
     ...formatCounts(scenarios.hours).map((line) => `  ${line}`),
     '',
-    'ПРОГНОЗЫ (собранные; доставку хранилище не подтверждает)',
+    'ПРОГНОЗЫ (старые записи доставку не подтверждают)',
     `  всего: ${forecasts.total} (записей ${forecasts.records}, повторы склеены, неудачные отправки ниже отдельно)`,
     `  регулярных: ${forecasts.modes.regular || 0}, для поездок: ${forecasts.modes.planned || 0}`,
     '  откуда взялись (оценка по времени):',

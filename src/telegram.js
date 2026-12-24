@@ -14,6 +14,12 @@ export async function callTelegram(method, payload, { signal } = {}) {
   return data.result;
 }
 
+// Telegram отказал из-за самого чата: бот заблокирован, чат не найден. Повтор через
+// полминуты этого не изменит, в отличие от обрыва, 429 и 5xx.
+export function isChatRefusal(error) {
+  return error?.status === 400 || error?.status === 403;
+}
+
 export function mainKeyboard() {
   return {
     keyboard: [

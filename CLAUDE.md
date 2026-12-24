@@ -51,6 +51,10 @@ after 3s — the process is meant to stay alive.
    breakfast forecast at lunchtime; a planned trip forecasts a future date, so it catches up
    however late it is.
 
+   A failed send leaves the day open, so the next tick retries it. The exception is
+   `isChatRefusal` (`src/telegram.js`): a blocked bot stays blocked, so that day is closed after
+   one attempt. The scenario is not stopped, since the bot has no command to resume one.
+
 **Data model.** `store = { users, forecastLogs, addressLogs }`, persisted as one pretty-printed
 JSON file (`DATA_FILE`, default `./data/weatherbot.json`). A user owns N `scenarios`, each
 `{ id, mode: 'regular' | 'planned', settings, stopped, lastSentDate, createdAt }`. `regular`
@@ -75,7 +79,8 @@ collapses per-source summaries, drops outliers by a median risk score and derive
 rain-consensus fields (`rainySourceCount`, `rainMajority`, `severeVotes`, `conflict`) →
 `templateForecast` renders the Russian message → `polishForecastWithLlm` optionally rewords it →
 `buildForecastDetails` (`src/forecast-details.js`) appends the per-source block **after** that
-polish → the whole `windows` object and the final text are appended to `store.forecastLogs`.
+polish → `deliverForecast` sends the text and only then appends it, with the whole `windows`
+object, to `store.forecastLogs`.
 
 The per-source block is appended after editing. The editor must copy the scenario, route,
 date, all weather-window lines and verdict byte-for-byte; only the fixed `🌦️` heading has
@@ -123,9 +128,9 @@ Provider evaluation notes — free-plan limits, what was rejected and why — li
 
 `scripts/usage-report.mjs` stays a single file with no imports from `src/`: it is copied to
 the server and run apart from the installed version. The price is a few constants repeated
-from `src/`; `test/usage-report.test.js` fails when they drift. A `forecastLogs` entry
-proves that a forecast was built, not that it was delivered: it is pushed before the send,
-and a failing send adds another entry on every scheduler tick.
+from `src/`; `test/usage-report.test.js` fails when they drift. Releases up to `65583a6`
+logged a forecast before sending it and again on every retry, so in snapshots from them an
+entry proves a forecast was built, not delivered; the report collapses such series.
 
 ## Project conventions
 

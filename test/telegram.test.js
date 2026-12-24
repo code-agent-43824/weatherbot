@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { splitMessage } from '../src/telegram.js';
+import { isChatRefusal, splitMessage } from '../src/telegram.js';
 
 const lines = (count, filler = '.') => Array.from(
   { length: count },
@@ -64,4 +64,13 @@ test('splits a real forecast that outgrew the Telegram limit', () => {
   assert.ok(text.length > 4096, 'фикстура должна превышать лимит Telegram');
   for (const chunk of chunks) assert.ok(chunk.length <= 4096);
   assert.equal(chunks.join('\n'), text);
+});
+
+test('only a refusal about the chat itself is final', () => {
+  const withStatus = (status) => Object.assign(new Error('HTTP request failed'), { status });
+
+  assert.equal(isChatRefusal(withStatus(403)), true);
+  assert.equal(isChatRefusal(withStatus(400)), true);
+  for (const status of [401, 404, 429, 500, 502]) assert.equal(isChatRefusal(withStatus(status)), false, status);
+  assert.equal(isChatRefusal(new Error('HTTP request aborted or timed out')), false);
 });
