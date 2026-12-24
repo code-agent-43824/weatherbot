@@ -158,10 +158,26 @@ entry proves a forecast was built, not delivered; the report collapses such seri
 
 Deliberate, with reasons; not to be reopened on an agent's initiative (§8).
 
-- **Weather facts and safety verdicts are deterministic and immutable to the LLM.**
-  The validator requires exact scenario, route, date, weather-window and verdict lines.
-  Only the fixed heading has an allowlisted cosmetic variant; otherwise send the draft.
-  Reason: semantic similarity checks cannot reliably detect a reversed safety verdict.
+The owner replaced six decisions on 2026-12-24 after an audit against airport observations; the
+full text is `docs/decisions/2026-12-24-verdict-audit.md`. They land stage by stage, `docs/PLAN.md`
+says which stage is open, and new code never goes against them:
+
+- **No language model in the bot.** Reason: the validator allowed it one cosmetic edit.
+- **Open-Meteo is the primary source, MET Norway the fallback; the other five go.** Reason: one
+  Open-Meteo field produces far fewer false refusals than the consensus of all sources.
+- **The verdict is computed per ride, for the hours of that ride,** not from a risk score over
+  morning/day/evening windows. Reason: the wide windows are what caused the false refusals.
+- **District names and coordinates rounded to 0.01° are stored, not exact addresses.** Reason:
+  that is enough for weather.
+- **New planned trips are temporarily not created.** Reason: three points on a straight line do
+  not describe a long road.
+- **Thresholds change only with a new run of `scripts/verify-forecast.mjs`.** Reason: the previous
+  ones were picked without data.
+
+Still in force:
+
+- **Weather facts and safety verdicts are computed by code and deterministic.** Reason: no check
+  reliably detects a safety verdict that generated text has reversed.
 - **The regular commute is asymmetric and must stay that way.** Morning and evening are the
   windows the rider is out on the bike; during the day the bike is parked at the office. So rain
   in the day window never produces a "don't ride" verdict — it produces "keep it under a roof" —
@@ -187,8 +203,6 @@ Deliberate, with reasons; not to be reopened on an agent's initiative (§8).
 - **Geocoding is Russia-only** (`countrycodes=ru`, `country_iso_code: 'RU'`).
 - **Private or mobile endpoints of Russian weather sites (RP5, Gismeteo, Meteoinfo) are not
   scraped.** Reason: recorded in `docs/weather-providers.md`; only a product decision changes it.
-- **Addresses are stored in clear text** in the JSON store and in `addressLogs`. Reason: product
-  decision, recorded in `README.md`.
 
 ## Departures from AGENTS.md
 
