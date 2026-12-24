@@ -162,9 +162,11 @@ full text is `docs/decisions/2026-12-24-verdict-audit.md`; its closing addendum 
 answers and wins over the text above it. They land stage by stage, `docs/PLAN.md`
 says which stage is open, and new code never goes against them:
 
-- **No language model in the bot.** Reason: the validator allowed it one cosmetic edit.
-- **Open-Meteo is the primary source, MET Norway the fallback; the other five go.** Reason: one
-  Open-Meteo field produces far fewer false refusals than the consensus of all sources.
+- **No language model in the bot.** Reason: the validator allowed it one cosmetic edit. Parsing what
+  the person types is a separate idea in `docs/PLAN.md`, not started; the verdict stays with code.
+- **Open-Meteo is the primary source, MET Norway the fallback; the other five go.** Reason: on
+  the same ride hours a consensus of three models was no more accurate than Open-Meteo alone. The
+  owner keeps these two for now; a search for sources better suited to Russia is in `docs/PLAN.md`.
 - **The verdict is computed per ride, for the hours of that ride,** not from a risk score over
   morning/day/evening windows. Reason: the wide windows are what caused the false refusals.
 - **District names and coordinates rounded to 0.01° are stored, not exact addresses.** Reason:
