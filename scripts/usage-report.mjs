@@ -349,7 +349,7 @@ export function formatUsageReport(report) {
     `СКОЛЬКО ДНЕЙ ПОЛЬЗОВАЛИСЬ (дни с прогнозом, человек: ${forecasts.users})`,
     ...Object.entries(report.retention).map(([label, count]) => `  ${label}: ${count}`),
     '',
-    'АДРЕСА',
+    'АДРЕСА (журнал вели только старые релизы)',
     `  распознано: ${addresses.total}, из них с точностью до дома: ${addresses.exact}`,
   ].join('\n');
 }

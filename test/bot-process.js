@@ -8,8 +8,9 @@ import { join } from 'node:path';
 
 export const point = { lat: 55, lon: 37, district: 'Тест', city: 'Тест' };
 
-// weather — тело ответа Open-Meteo; без него погоды нет.
-export async function talkToBot(t, { user, store: extra, messages = [], now, weather, schedulerTicks = 0 }) {
+// messages — тексты или { location }; weather — тело ответа Open-Meteo, без него погоды нет;
+// geocoder — тело ответа Nominatim.
+export async function talkToBot(t, { user, store: extra, messages = [], now, weather, geocoder = [], schedulerTicks = 0 }) {
   const directory = await mkdtemp(join(tmpdir(), 'weatherbot-dialog-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const dataFile = join(directory, 'store.json');
@@ -32,11 +33,13 @@ export async function talkToBot(t, { user, store: extra, messages = [], now, wea
     globalThis.setInterval = (run) => { runTick = run; };
     globalThis.fetch = async (url, options) => {
       const ok = (data) => ({ ok: true, status: 200, json: async () => data });
+      if (url.includes('nominatim')) return ok(${JSON.stringify(geocoder)});
       if (!url.includes('api.telegram.org')) return ok(${JSON.stringify(weather || { timezone: 'Europe/Moscow' })});
       if (url.endsWith('/getUpdates')) {
-        const text = messages.shift();
-        if (text !== undefined) {
-          return ok({ ok: true, result: [{ update_id: 1, message: { chat: { id: 1, type: 'private' }, from: { id: 1 }, text } }] });
+        const next = messages.shift();
+        if (next !== undefined) {
+          const content = typeof next === 'string' ? { text: next } : next;
+          return ok({ ok: true, result: [{ update_id: 1, message: { chat: { id: 1, type: 'private' }, from: { id: 1 }, ...content } }] });
         }
         for (let i = 0; i < ${schedulerTicks}; i += 1) await runTick();
         process.send({ done: true });
@@ -50,7 +53,7 @@ export async function talkToBot(t, { user, store: extra, messages = [], now, wea
   const child = fork(preload, [], {
     execArgv: [],
     silent: true,
-    env: { ...process.env, BOT_TOKEN: 'test-only', DATA_FILE: dataFile },
+    env: { ...process.env, BOT_TOKEN: 'test-only', DATA_FILE: dataFile, DADATA_API_KEY: '' },
   });
   t.after(() => { if (child.exitCode === null) child.kill('SIGKILL'); });
   let stderr = '';

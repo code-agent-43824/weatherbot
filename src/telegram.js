@@ -23,12 +23,15 @@ export function isChatRefusal(error) {
 const mainRows = [['Прогноз', 'Сценарии'], ['Регулярный', 'Изменить'], ['Сброс', 'Помощь']];
 
 export function choiceKeyboard(rows) {
-  return { keyboard: rows.map((row) => row.map((text) => ({ text }))), resize_keyboard: true };
+  return { keyboard: rows.map((row) => row.map((button) => (typeof button === 'string' ? { text: button } : button))), resize_keyboard: true };
 }
 
 export function mainKeyboard() {
   return { ...choiceKeyboard(mainRows), is_persistent: true };
 }
+
+// Telegram разрешает такую кнопку только в личных чатах.
+export const locationButton = { text: 'Отправить геопозицию', request_location: true };
 
 // Вопрос настройки: готовые ответы сверху, обычные кнопки остаются под ними.
 export function setupKeyboard(rows = []) {

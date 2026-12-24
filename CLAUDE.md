@@ -62,7 +62,8 @@ after 3s — the process is meant to stay alive.
 **Data model.** `store = { users, forecastLogs, addressLogs }`, persisted as one pretty-printed
 JSON file (`DATA_FILE`, default `./data/weatherbot.json`). A user owns N `scenarios`, each
 `{ id, mode: 'regular' | 'planned', settings, stopped, lastSentDate, createdAt }`. `regular`
-scenarios carry `home`/`office` points, `outTime`, `backTime`, `days` (1 is Monday) and optional
+scenarios carry `home`/`office` points (`place` from `src/geocode.js`: district, city, coordinates
+rounded to 0.01°; the exact `label` is shown once and never stored), `outTime`, `backTime`, `days` (1 is Monday) and optional
 personal limits `raincoat` and `minTemp`; `planned` ones carry `base`/`destination`/`tripDate`.
 A key in `settings` is the name of the setup step that fills it. `ridesAssumed` marks hours and
 days filled in by the migration, not by the person; the message says so until `/edit` confirms
@@ -193,9 +194,9 @@ Still in force:
 - **Nominatim is an MVP fallback only, serialized to one call per 1.1s via `lastNominatimCall`
   and always sent with `USER_AGENT`.** Reason: its usage policy. DaData is the primary geocoder;
   `geocodeRussia` swallows DaData failures and falls through to the normalized query variants
-  built by `buildNominatimQueries`. A street-level hit is acceptable — `exactHouse: false` only
-  adds a note for the user, it is not an error.
-- **Geocoding is Russia-only** (`countrycodes=ru`, `country_iso_code: 'RU'`).
+  built by `buildNominatimQueries`. A street-level hit is acceptable, weather needs no more.
+- **Geocoding is Russia-only** (`countrycodes=ru`, `country_iso_code: 'RU'`, and a check of the
+  country in `locateRussia`).
 - **Private or mobile endpoints of Russian weather sites (RP5, Gismeteo, Meteoinfo) are not
   scraped.** Reason: recorded in `docs/weather-providers.md`; only a product decision changes it.
 

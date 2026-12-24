@@ -6,6 +6,7 @@ import {
   callTelegram,
   choiceKeyboard,
   isChatRefusal,
+  locationButton,
   registerBotCommands,
   resetCancelText,
   resetConfirmText,
@@ -17,7 +18,7 @@ import { requireBotToken } from './config.js';
 import { nextRideDay, scenarioSendDecision } from './schedule.js';
 import { migrateUserState } from './user-state.js';
 import { describeDays, firstMissingStep, questions, setupSteps } from './setup-steps.js';
-import { geocodeRussia } from './geocode.js';
+import { geocodeRussia, locateRussia } from './geocode.js';
 import { collectWeather } from './weather.js';
 import { evaluateDay, iceTempC } from './ride.js';
 import { commuteMessage, commuteRoute, describeRides, formatTemp, tripMessage } from './message.js';
@@ -237,10 +238,13 @@ async function handleCommand(chatId, user, text) {
       user.setup = null;
       user.scenarios = [];
       user.nextScenarioId = 1;
+      for (const log of ['forecastLogs', 'addressLogs']) {
+        store[log] = (store[log] || []).filter((entry) => String(entry.tgId) !== String(user.tgId));
+      }
     }
     await saveStore();
     if (text === resetConfirmText) {
-      await sendMessage(chatId, 'Сбросил все сценарии. Можно заново добавить Регулярный.');
+      await sendMessage(chatId, 'Удалил сценарии и историю прогнозов. Можно заново добавить Регулярный.');
       return true;
     }
     if (text === resetCancelText) {
@@ -320,7 +324,7 @@ async function handleCommand(chatId, user, text) {
     await saveStore();
     await sendMessage(
       chatId,
-      'Удалить все сценарии и незаконченную настройку? Вернуть их не получится.',
+      'Удалить все сценарии, незаконченную настройку и историю ваших прогнозов? Вернуть их не получится.',
       { reply_markup: resetKeyboard() },
     );
     return true;
@@ -347,19 +351,20 @@ async function handleCommand(chatId, user, text) {
 }
 
 const addressQuestions = {
-  home: 'Введите домашний адрес в России.',
-  office: 'Теперь введите адрес офиса.',
+  home: 'Введите домашний адрес в России или отправьте геопозицию. Сохраню только район, город и примерные координаты.',
+  office: 'Теперь введите адрес офиса или отправьте геопозицию: скрепка → «Геопозиция», там можно выбрать точку на карте.',
 };
 
 async function askSetupStep(chatId, user, intro = '') {
   const { step } = user.setup;
   const text = questions[step]?.ask || addressQuestions[step];
   await sendMessage(chatId, [intro, text].filter(Boolean).join('\n'), {
-    reply_markup: setupKeyboard(questions[step]?.options),
+    // У личного чата id положительный.
+    reply_markup: setupKeyboard(questions[step]?.options || (chatId > 0 ? [[locationButton]] : [])),
   });
 }
 
-async function handleSetup(chatId, user, text) {
+async function handleSetup(chatId, user, text, location) {
   if (!user.setup) return false;
   if (user.setup.mode === 'planned') {
     // Настройка начата до отключения поездок: закончить её уже нельзя.
@@ -372,12 +377,14 @@ async function handleSetup(chatId, user, text) {
   let intro = '';
 
   if (addressQuestions[step]) {
-    const address = await geocodeRussia(text);
+    const address = location ? await locateRussia(location) : await geocodeRussia(text);
     if (!address) {
-      await sendMessage(chatId, 'Не нашёл такой адрес в России. Попробуйте уточнить: город, улица, дом.');
+      await sendMessage(chatId, location
+        ? 'Не нашёл это место в России. Отправьте другую точку или напишите адрес.'
+        : 'Не нашёл такой адрес в России. Попробуйте уточнить: город, улица, дом.');
       return true;
     }
-    settings[step] = address;
+    settings[step] = address.place;
     intro = `${step === 'home' ? 'Дом' : 'Офис'}: ${address.label}`;
   } else {
     const { value, error } = questions[step].parse(text, settings);
@@ -523,7 +530,8 @@ async function handleMessage(update) {
   const chatType = message?.chat?.type;
   const tgId = message?.from?.id;
   const text = message?.text?.trim();
-  if (!chatId || !tgId || !text) return;
+  const location = message?.location;
+  if (!chatId || !tgId || !(text || location)) return;
 
   const user = userState(tgId);
   await cleanupExpiredScenarios(user, true);
@@ -531,6 +539,12 @@ async function handleMessage(update) {
     user.introShownAt = new Date().toISOString();
     await saveStore();
     await sendMessage(chatId, introText());
+  }
+  if (location) {
+    const awaited = !user.edit && addressQuestions[user.setup?.step];
+    if (awaited && await handleSetup(chatId, user, '', location)) return;
+    await sendMessage(chatId, 'Геопозиция нужна только вместо адреса, когда вы добавляете маршрут: нажмите Регулярный.');
+    return;
   }
   if (await handleCommand(chatId, user, text)) return;
   if (await handleEdit(chatId, user, text)) return;

@@ -137,7 +137,7 @@ test('reset asks first and deletes only after the confirmation', limit, async (t
   });
 
   assert.deepEqual(sent[0].reply_markup.keyboard, [[{ text: 'Да, удалить всё' }, { text: 'Отмена' }]]);
-  assert.match(sent[1].text, /Сбросил/);
+  assert.match(sent[1].text, /Удалил сценарии и историю/);
   assert.deepEqual([user.scenarios, user.setup, user.nextScenarioId], [[], null, 1]);
   assert.equal(Object.hasOwn(user, 'resetAsked'), false);
 });
@@ -151,4 +151,53 @@ test('an unanswered, cancelled or outdated reset deletes nothing', limit, async 
   const { user, texts } = await talkToBot(t, { user: { scenarios: [commute()], setup }, messages: ['/reset', 'Отмена'] });
   assert.deepEqual(user.setup, setup);
   assert.match(texts.at(-1), /Ничего не удалил/);
+});
+
+test('an address is stored as a district and coarse coordinates, by text or by location', limit, async (t) => {
+  const address = { city: 'Москва', suburb: 'Пресненский район', house_number: '7', road: 'Секретная улица', country_code: 'ru' };
+  const place = { lat: 55.75, lon: 37.54, district: 'Пресненский район', city: 'Москва' };
+  const setupHome = { setup: { mode: 'regular', step: 'home', settings: {} } };
+  const [typed, sent] = await Promise.all([
+    talkToBot(t, {
+      user: setupHome, messages: ['Москва, Секретная 7'],
+      geocoder: [{ lat: '55.7494', lon: '37.5371', display_name: '7, Секретная улица, Москва', address }],
+    }),
+    talkToBot(t, { user: setupHome, messages: [{ location: { latitude: 55.7494, longitude: 37.5371 } }], geocoder: { address } }),
+  ]);
+
+  assert.match(typed.texts[0], /^Дом: 7, Секретная улица, Москва\nТеперь введите адрес офиса/);
+  assert.match(sent.texts[0], /^Дом: Москва, Пресненский район\n/);
+  assert.deepEqual(sent.sent[0].reply_markup.keyboard[0], [{ text: 'Отправить геопозицию', request_location: true }]);
+  for (const { user, store } of [typed, sent]) {
+    assert.deepEqual(user.setup, { mode: 'regular', step: 'office', settings: { home: place } });
+    assert.doesNotMatch(JSON.stringify(store), /Секретн|55\.749/);
+    assert.deepEqual(store.addressLogs, []);
+  }
+});
+
+test('a location outside an address question gets an answer and changes nothing', limit, async (t) => {
+  const messages = [{ location: { latitude: 55.7494, longitude: 37.5371 } }];
+  const [idle, atTime, editing] = await Promise.all([
+    talkToBot(t, { messages }),
+    talkToBot(t, { user: { setup: { mode: 'regular', step: 'outTime', settings: { home: point, office: point } } }, messages }),
+    talkToBot(t, { user: { scenarios: [commute()] }, messages: ['/edit', ...messages, 'Готово'] }),
+  ]);
+
+  assert.match(idle.texts[0], /только вместо адреса/);
+  assert.match(atTime.texts[0], /только вместо адреса/);
+  assert.equal(atTime.user.setup.step, 'outTime');
+  assert.match(editing.texts[1], /только вместо адреса/);
+  assert.match(editing.texts[2], /Сохранил/);
+});
+
+test('reset erases the history of this person only', limit, async (t) => {
+  const logs = [{ tgId: '1', message: 'мой' }, { tgId: '2', message: 'чужой' }];
+  const store = { forecastLogs: logs, addressLogs: logs };
+  const [confirmed, cancelled] = await Promise.all([
+    talkToBot(t, { store, user: { scenarios: [commute()] }, messages: ['Сброс', 'Да, удалить всё'] }),
+    talkToBot(t, { store, user: { scenarios: [commute()] }, messages: ['Сброс', 'Отмена'] }),
+  ]);
+
+  assert.deepEqual([confirmed.store.forecastLogs, confirmed.store.addressLogs], [[logs[1]], [logs[1]]]);
+  assert.deepEqual([cancelled.store.forecastLogs, cancelled.store.addressLogs], [logs, logs]);
 });
