@@ -30,3 +30,27 @@ test('before the evening the commute forecast is about today', limit, async (t) 
 
   assert.match(texts.at(-1), /Дата: 2026-12-24/);
 });
+
+const setup = { mode: 'regular', step: 'office', settings: { home: point } };
+
+test('reset asks first and deletes only after the confirmation', limit, async (t) => {
+  const { sent, user } = await talkToBot(t, {
+    user: { scenarios: [commute()], setup }, messages: ['Сброс', 'Да, удалить всё'],
+  });
+
+  assert.deepEqual(sent[0].reply_markup.keyboard, [[{ text: 'Да, удалить всё' }, { text: 'Отмена' }]]);
+  assert.match(sent[1].text, /Сбросил/);
+  assert.deepEqual([user.scenarios, user.setup, user.nextScenarioId], [[], null, 1]);
+  assert.equal(Object.hasOwn(user, 'resetAsked'), false);
+});
+
+test('an unanswered, cancelled or outdated reset deletes nothing', limit, async (t) => {
+  for (const messages of [['/reset'], ['/reset', 'Отмена'], ['/reset', '/scenarios', 'Да, удалить всё'], ['Да, удалить всё']]) {
+    const { user } = await talkToBot(t, { user: { scenarios: [commute()] }, messages });
+
+    assert.deepEqual(user.scenarios, [commute()], messages.join(' → '));
+  }
+  const { user, texts } = await talkToBot(t, { user: { scenarios: [commute()], setup }, messages: ['/reset', 'Отмена'] });
+  assert.deepEqual(user.setup, setup);
+  assert.match(texts.at(-1), /Ничего не удалил/);
+});

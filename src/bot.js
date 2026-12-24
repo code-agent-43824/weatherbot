@@ -3,7 +3,15 @@ import { dirname } from 'node:path';
 import { createTaskTracker } from './task-tracker.js';
 import { createNonOverlappingRunner } from './non-overlapping-runner.js';
 import { buildForecastDetails } from './forecast-details.js';
-import { callTelegram, isChatRefusal, sendMessage, registerBotCommands } from './telegram.js';
+import {
+  callTelegram,
+  isChatRefusal,
+  registerBotCommands,
+  resetCancelText,
+  resetConfirmText,
+  resetKeyboard,
+  sendMessage,
+} from './telegram.js';
 import { requireBotToken } from './config.js';
 import { commuteForecastDate, scenarioSendDecision } from './schedule.js';
 import { migrateUserState } from './user-state.js';
@@ -253,6 +261,24 @@ async function handleCommand(chatId, user, text) {
     'Помощь': '/help',
   };
   text = buttonCommands[text] || text;
+  if (user.resetAsked) {
+    // Вопрос живёт до следующего сообщения: любой другой ответ его снимает.
+    delete user.resetAsked;
+    if (text === resetConfirmText) {
+      user.setup = null;
+      user.scenarios = [];
+      user.nextScenarioId = 1;
+    }
+    await saveStore();
+    if (text === resetConfirmText) {
+      await sendMessage(chatId, 'Сбросил все сценарии. Можно заново добавить Регулярный или Поездка.');
+      return true;
+    }
+    if (text === resetCancelText) {
+      await sendMessage(chatId, 'Ничего не удалил, всё осталось как было.');
+      return true;
+    }
+  }
   const [command, arg] = text.split(/\s+/, 2);
   if (text === '/intro') {
     user.introShownAt = new Date().toISOString();
@@ -274,7 +300,7 @@ async function handleCommand(chatId, user, text) {
       'Поездка — добавить плановую поездку',
       'Сценарии — список сценариев',
       'Прогноз — прислать прогноз по активным сценариям',
-      'Сброс — удалить все сценарии',
+      'Сброс — удалить все сценарии, бот переспросит',
       '',
       'Также работают slash-команды:',
       '/regular, /planned, /scenarios, /forecast, /reset',
@@ -318,11 +344,13 @@ async function handleCommand(chatId, user, text) {
     return true;
   }
   if (text === '/reset') {
-    user.setup = null;
-    user.scenarios = [];
-    user.nextScenarioId = 1;
+    user.resetAsked = true;
     await saveStore();
-    await sendMessage(chatId, 'Сбросил все сценарии. Можно заново добавить Регулярный или Поездка.');
+    await sendMessage(
+      chatId,
+      'Удалить все сценарии и незаконченную настройку? Вернуть их не получится.',
+      { reply_markup: resetKeyboard() },
+    );
     return true;
   }
   if (command === '/forecast') {

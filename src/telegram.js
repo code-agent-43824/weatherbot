@@ -32,6 +32,16 @@ export function mainKeyboard() {
   };
 }
 
+export const resetConfirmText = 'Да, удалить всё';
+export const resetCancelText = 'Отмена';
+
+export function resetKeyboard() {
+  return {
+    keyboard: [[{ text: resetConfirmText }, { text: resetCancelText }]],
+    resize_keyboard: true,
+  };
+}
+
 export async function registerBotCommands() {
   await callTelegram('setMyCommands', {
     commands: [
