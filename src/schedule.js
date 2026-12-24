@@ -29,14 +29,19 @@ export function tripForecastStart(tripDate) {
   return isCalendarDate(tripDate) ? addDays(tripDate, -tripForecastDays) : null;
 }
 
-// Есть ли сегодня о чём писать по расписанию. Регулярному маршруту — о сегодняшнем дне, если
-// отправка раньше обратного выезда, иначе о завтрашнем: по одному сообщению на день поездок.
-function hasNewsToday({ mode, settings }, today, scheduled) {
+// О каком дне регулярный маршрут пишет по расписанию: о сегодняшнем, если отправка раньше
+// обратного выезда, иначе о завтрашнем. Так на день поездок приходится одно сообщение.
+export function sendsAboutTomorrow({ time, backTime }) {
+  return minutesOfDay(time) >= minutesOfDay(backTime);
+}
+
+// Есть ли сегодня о чём писать по расписанию.
+function hasNewsToday({ mode, settings }, today) {
   if (mode === 'planned') {
     const start = tripForecastStart(settings.tripDate);
     return start !== null && today >= start;
   }
-  const day = scheduled < minutesOfDay(settings.backTime) ? today : addDays(today, 1);
+  const day = sendsAboutTomorrow(settings) ? addDays(today, 1) : today;
   return settings.days.includes(weekdayOf(day));
 }
 
@@ -57,7 +62,7 @@ export function scenarioSendDecision(scenario, today, nowHhmm) {
   const current = minutesOfDay(nowHhmm);
   if (scheduled === null || current === null) return 'wait';
   if (scenario.lastSentDate === today) return 'done';
-  if (!hasNewsToday(scenario, today, scheduled)) return 'wait';
+  if (!hasNewsToday(scenario, today)) return 'wait';
 
   const minutesLate = current - scheduled;
   if (minutesLate < 0) return 'wait';

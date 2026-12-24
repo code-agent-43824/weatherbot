@@ -15,7 +15,7 @@ import {
   setupKeyboard,
 } from './telegram.js';
 import { requireBotToken } from './config.js';
-import { nextRideDay, scenarioSendDecision } from './schedule.js';
+import { nextRideDay, scenarioSendDecision, sendsAboutTomorrow } from './schedule.js';
 import { migrateUserState } from './user-state.js';
 import { describeDays, firstMissingStep, questions, setupSteps } from './setup-steps.js';
 import { geocodeRussia, locateRussia } from './geocode.js';
@@ -187,6 +187,7 @@ async function deliverForecast(chatId, user, scenario) {
   if (store.forecastLogs.length > maxForecastLogs) {
     store.forecastLogs = store.forecastLogs.slice(-maxForecastLogs);
   }
+  return entry;
 }
 
 async function buildForecast(user, scenario) {
@@ -416,8 +417,10 @@ async function finishSetup(chatId, user) {
     'Сейчас пришлю прогноз.',
   ].join('\n'));
   try {
-    await deliverForecast(chatId, user, scenario);
-    scenario.lastSentDate = isoDateInTimezone(new Date(), scenario.settings.timezone || defaultTimezone);
+    const { date } = await deliverForecast(chatId, user, scenario);
+    const today = isoDateInTimezone(new Date(), scenario.settings.timezone || defaultTimezone);
+    // Первый прогноз заменяет сегодняшнюю отправку, только если она была бы о том же дне.
+    if (date !== today || !sendsAboutTomorrow(scenario.settings)) scenario.lastSentDate = today;
     await saveStore();
   } catch (error) {
     console.error('initial forecast failed:', user.tgId, scenario.id, error);
@@ -514,7 +517,10 @@ async function handleEdit(chatId, user, text) {
     if (rideSteps.includes(step) && next) {
       user.edit.step = next;
     } else {
+      const wroteAboutToday = !sendsAboutTomorrow(scenario.settings);
       Object.assign(scenario.settings, draft);
+      // Утром написали о сегодняшнем дне, вечерняя отправка — уже о завтрашнем.
+      if (wroteAboutToday && sendsAboutTomorrow(scenario.settings)) scenario.lastSentDate = null;
       if (step === 'days') delete scenario.settings.ridesAssumed;
       user.edit = { scenarioId: scenario.id, step: 'menu', draft: {} };
     }

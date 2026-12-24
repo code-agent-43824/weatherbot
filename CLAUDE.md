@@ -53,7 +53,8 @@ after 3s — the process is meant to stay alive.
    however late it is, but stays silent until `tripForecastStart`. A commute is written about once
    per ride day: a send time before the return departure is about today, a later one about
    tomorrow, and when nobody rides that day the bot is silent. `/forecast` answers about
-   `nextRideDay` on any day. `lastSentDate` is always the day of sending.
+   `nextRideDay` on any day. `lastSentDate` is always the day of sending; the
+   first forecast after setup sets it only when it covers the day the schedule would write about.
 
    A failed send leaves the day open, so the next tick retries it. The exception is
    `isChatRefusal` (`src/telegram.js`): a blocked bot stays blocked, so that day is closed after

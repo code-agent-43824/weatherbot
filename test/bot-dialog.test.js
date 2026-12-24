@@ -58,7 +58,36 @@ test('setup asks for the rides after the addresses and sends the first forecast'
   assert.equal(user.setup, null);
   const { settings, lastSentDate } = user.scenarios[0];
   assert.deepEqual([settings.outTime, settings.backTime, settings.days, settings.time], ['09:00', '19:00', [1, 4], '20:00']);
-  assert.equal(lastSentDate, '2026-12-24');
+  assert.equal(lastSentDate, null, 'вечером ещё придёт прогноз на завтра');
+});
+
+test('the first forecast replaces the scheduled one only about the same day', limit, async (t) => {
+  const setup = { mode: 'regular', step: 'time', settings: { home: point, office: point, ...rides } };
+  const start = (now, time) => talkToBot(t, { now, weather: warm, user: { setup }, messages: [time], schedulerTicks: 2 });
+  const [morning, evening, late] = await Promise.all([
+    start('2026-12-24T12:00:00+03:00', '11:30'),
+    start('2026-12-24T17:30:00+03:00', '18:00'),
+    start('2026-12-24T20:10:00+03:00', '20:00'),
+  ]);
+
+  // «Готово» и один прогноз: повторов от планировщика нет.
+  for (const { sent } of [morning, evening, late]) assert.equal(sent.length, 2);
+  assert.deepEqual([morning, evening, late].map(({ user }) => user.scenarios[0].lastSentDate), ['2026-12-24', null, '2026-12-24']);
+});
+
+test('moving the send time to the evening keeps the forecast for tomorrow', limit, async (t) => {
+  const edit = (from, to) => talkToBot(t, {
+    now: '2026-12-24T19:30:00+03:00',
+    weather: warm,
+    user: { scenarios: [{ ...commute({ time: from }), lastSentDate: '2026-12-24' }] },
+    messages: ['/edit', 'Время прогноза', to, 'Готово'],
+    schedulerTicks: 2,
+  });
+  const [toEvening, sameKind] = await Promise.all([edit('07:30', '19:00'), edit('19:00', '19:15')]);
+
+  assert.match(toEvening.texts.at(-1), /завтра, пт 25 декабря/);
+  assert.equal(toEvening.sent.length, 5);
+  assert.equal(sameKind.sent.length, 4, 'о завтрашнем дне уже писали');
 });
 
 test('a setup left at the send time by the previous release is completed with the rides', limit, async (t) => {
