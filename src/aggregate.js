@@ -9,14 +9,27 @@ import {
   meteosourceWindow,
 } from './weather.js';
 
+// Сила дождя словом — только по мм в час: вероятность о силе не говорит. Границы 2,5 и 7,6
+// из глоссария AMS: https://glossary.ametsoc.org/w/index.php?curid=4721
+function rainStrength(mm) {
+  if (mm <= 2.5) return 'лёгкий дождь';
+  if (mm <= 7.6) return 'дождь';
+  return 'сильный дождь';
+}
+
+function rainRank(rainProb, rainMm) {
+  if (rainProb < 30 && rainMm <= 0.1) return 0;
+  if (rainProb < 50 && rainMm <= 0.8) return 1;
+  if (rainProb < 70 && rainMm <= 2) return 2;
+  if (rainProb < 85 && rainMm <= 6) return 3;
+  return 4;
+}
+
+// Ранг — для балла риска, слово — для человека.
 export function rainLevel(prob, mm) {
-  const rainProb = Number(prob || 0);
   const rainMm = Number(mm || 0);
-  if (rainProb < 30 && rainMm <= 0.1) return { rank: 0, label: 'сухо' };
-  if (rainProb < 50 && rainMm <= 0.8) return { rank: 1, label: 'лёгкий дождь' };
-  if (rainProb < 70 && rainMm <= 2) return { rank: 2, label: 'дождь' };
-  if (rainProb < 85 && rainMm <= 6) return { rank: 3, label: 'ливень' };
-  return { rank: 4, label: 'ураганный ливень' };
+  const rank = rainRank(Number(prob || 0), rainMm);
+  return { rank, label: rank ? rainStrength(rainMm) : 'сухо' };
 }
 
 export function aggregateSourceSummaries(summaries) {
@@ -68,7 +81,8 @@ export function aggregateSourceSummaries(summaries) {
   const rainLevels = rainySources.map(sourceRainLevel);
   const maxRainRank = rainLevels.length ? Math.max(...rainLevels.map((level) => level.rank)) : 0;
   const minRainRank = rainLevels.length ? Math.min(...rainLevels.map((level) => level.rank)) : 0;
-  const levelLabel = (rank) => ['сухо', 'лёгкий дождь', 'дождь', 'ливень', 'ураганный ливень'][rank] || 'дождь';
+  const rainyMm = rainySources.map((summary) => summary.rainMm);
+  const strengthLabel = (pick) => (rainyMm.length ? rainStrength(pick(...rainyMm)) : 'сухо');
 
   const tempMin = kept.map((s) => s.tempMin).filter(Number.isFinite);
   const tempMax = kept.map((s) => s.tempMax).filter(Number.isFinite);
@@ -96,8 +110,8 @@ export function aggregateSourceSummaries(summaries) {
     rainMajority: rainySources.length > kept.length / 2,
     rainMinRank: minRainRank,
     rainMaxRank: maxRainRank,
-    rainMinLabel: levelLabel(minRainRank),
-    rainMaxLabel: levelLabel(maxRainRank),
+    rainMinLabel: strengthLabel(Math.min),
+    rainMaxLabel: strengthLabel(Math.max),
     originalSourceCount: sourceSummaries.length,
     excludedOutliers: sourceSummaries.length - kept.length,
     conflict: rainProbSpread >= 35 || rainMmSpread >= 2,
@@ -190,8 +204,6 @@ export function formatRainWords(agg) {
   const genitive = {
     'лёгкий дождь': 'лёгкого дождя',
     'дождь': 'дождя',
-    'ливень': 'ливня',
-    'ураганный ливень': 'ураганного ливня',
   };
   const strength = agg.rainMinLabel === agg.rainMaxLabel
     ? agg.rainMaxLabel

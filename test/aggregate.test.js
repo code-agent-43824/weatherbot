@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   rainLevel,
+  formatRainWords,
   aggregateSourceSummaries,
   calculateRiskScore,
   riskLevelLabel,
@@ -18,8 +19,8 @@ function makeWindow(summaries) {
 }
 
 // dryLight: rainProb=0, rainMm=0 → rank 0 (сухо)
-// rainy50: rainProb=50, rainMm=0.5 → rank 2 (дождь), riskScore=2.0
-// severe:  rainProb=80, rainMm=5 → rank 3 (ливень), riskScore=5.0
+// rainy50: rainProb=50, rainMm=0.5 → rank 2, riskScore=2.0
+// severe:  rainProb=80, rainMm=5 → rank 3, riskScore=5.0
 const dryLight = (source) => ({ source, tempMin: 10, tempMax: 15, rainProb: 0, rainMm: 0, severe: false });
 const rainy50 = (source) => ({ source, tempMin: 10, tempMax: 15, rainProb: 50, rainMm: 0.5, severe: false });
 const severeSrc = (source) => ({ source, tempMin: 10, tempMax: 15, rainProb: 80, rainMm: 5, severe: true });
@@ -35,6 +36,14 @@ describe('rainLevel', () => {
 
   it('classifies extreme rain', () => {
     assert.equal(rainLevel(90, 10).rank, 4);
+  });
+
+  it('names the strength by millimetres per hour, never by probability', () => {
+    assert.deepEqual(rainLevel(90, 0.2), { rank: 4, label: 'лёгкий дождь' });
+    assert.equal(rainLevel(90, 2.5).label, 'лёгкий дождь');
+    assert.equal(rainLevel(30, 2.6).label, 'дождь');
+    assert.equal(rainLevel(30, 7.6).label, 'дождь');
+    assert.equal(rainLevel(30, 7.7).label, 'сильный дождь');
   });
 });
 
@@ -72,6 +81,16 @@ describe('aggregateSourceSummaries', () => {
     const result = aggregateSourceSummaries(summaries);
     assert.equal(result.excludedOutliers, 1);
     assert.equal(result.sourceCount, 3);
+  });
+
+  it('names the range of strength from the driest to the wettest rainy source', () => {
+    const result = aggregateSourceSummaries([
+      { source: 'A', rainProb: 95, rainMm: 0.3 },
+      { source: 'B', rainProb: 60, rainMm: 3 },
+    ]);
+    assert.equal(result.rainMinLabel, 'лёгкий дождь');
+    assert.equal(result.rainMaxLabel, 'дождь');
+    assert.match(formatRainWords(result), /обещают дождь: от лёгкого дождя до дождя\./);
   });
 
   it('does not detect conflict when sources agree', () => {
