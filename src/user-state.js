@@ -1,13 +1,16 @@
-import { parseTime } from './datetime.js';
+import { parseDate, parseTime } from './datetime.js';
 
 const setupSteps = {
   regular: ['home', 'office', 'time'],
   planned: ['base', 'tripDate', 'destination', 'time'],
 };
 
+// Дату и время проверяем теми же правилами, что и ввод: раньше бот принимал и 31.02.2027.
+const parsers = { time: parseTime, tripDate: parseDate };
+
 function firstMissingStep({ mode, settings }) {
   return (setupSteps[mode] || []).find((step) => (
-    step === 'time' ? !parseTime(String(settings?.time ?? '')) : !settings?.[step]
+    parsers[step] ? !parsers[step](String(settings?.[step] ?? '')) : !settings?.[step]
   )) || null;
 }
 

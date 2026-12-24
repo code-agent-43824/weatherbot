@@ -36,8 +36,10 @@ export function parseTime(text) {
 
 export function parseDate(text) {
   const trimmed = text.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
   const match = trimmed.match(/^(\d{1,2})[.](\d{1,2})[.](\d{4})$/);
-  if (!match) return null;
-  return `${match[3]}-${match[2].padStart(2, '0')}-${match[1].padStart(2, '0')}`;
+  const iso = match ? `${match[3]}-${match[2].padStart(2, '0')}-${match[1].padStart(2, '0')}` : trimmed;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
+  // Date молча переносит 31 февраля на март, поэтому сверяем с исходной строкой.
+  const date = new Date(`${iso}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().startsWith(iso) ? iso : null;
 }

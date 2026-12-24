@@ -78,3 +78,11 @@ test('repeating the migration changes nothing', () => {
 
   assert.deepEqual(migrated(once), once);
 });
+
+test('returns a trip with an impossible date to setup and keeps the rest', () => {
+  const settings = { base: home, destination: office, tripDate: '2027-02-31', time: '08:30' };
+  const state = migrated(user({ scenarios: [scenario({ mode: 'planned', settings })] }));
+
+  assert.deepEqual(state.scenarios, []);
+  assert.deepEqual(state.setup, { mode: 'planned', step: 'tripDate', settings });
+});
