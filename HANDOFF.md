@@ -31,22 +31,22 @@
    time — 0. Сценариев может стать на один-два меньше: незаконченный и поездка с датой не
    из календаря уходят в настройку. Пропало больше или убавилось users — не откатывать, написать:
 
-   ```bash
-   ssh "$deploy_host" 'sudo -n "$(command -v node)" --max-old-space-size=128 -' <<'EOF'
-   const fs = require('fs');
-   const dir = '/var/lib/weatherbot/';
-   const snapshots = fs.readdirSync(dir).filter((n) => n.startsWith('weatherbot.json.predeploy-'));
-   const stamp = (n) => n.split('-').at(-1);
-   const latest = snapshots.sort((a, b) => stamp(a).localeCompare(stamp(b))).at(-1);
-   for (const n of ['weatherbot.json', latest]) {
-     const users = Object.values(JSON.parse(fs.readFileSync(dir + n, 'utf8')).users);
-     const scenarios = users.flatMap((u) => u.scenarios || []);
-     console.log(n, 'mode', (fs.statSync(dir + n).mode & 0o777).toString(8), 'users', users.length,
-       'scenarios', scenarios.length, 'without time', scenarios.filter((s) => !s.settings.time).length,
-       'in setup', users.filter((u) => u.setup).length);
-   }
-   EOF
-   ```
+```bash
+ssh "$deploy_host" 'sudo -n "$(command -v node)" --max-old-space-size=128 -' <<'EOF'
+const fs = require('fs');
+const dir = '/var/lib/weatherbot/';
+const snapshots = fs.readdirSync(dir).filter((n) => n.startsWith('weatherbot.json.predeploy-'));
+const stamp = (n) => n.split('-').at(-1);
+const latest = snapshots.sort((a, b) => stamp(a).localeCompare(stamp(b))).at(-1);
+for (const n of ['weatherbot.json', latest]) {
+  const users = Object.values(JSON.parse(fs.readFileSync(dir + n, 'utf8')).users);
+  const scenarios = users.flatMap((u) => u.scenarios || []);
+  console.log(n, 'mode', (fs.statSync(dir + n).mode & 0o777).toString(8), 'users', users.length,
+    'scenarios', scenarios.length, 'without time', scenarios.filter((s) => !s.settings.time).length,
+    'in setup', users.filter((u) => u.setup).length);
+}
+EOF
+```
 
 5. На следующее утро, после 10:30 по Москве:
 
